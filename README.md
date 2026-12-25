@@ -1,3 +1,11 @@
+## 📱 Открыть прямо в браузере (iPhone / Android / ПК)
+
+**[https://fastezz77-cpu.github.io/suponevo-3d-godot/](https://fastezz77-cpu.github.io/suponevo-3d-godot/)**
+
+Лёгкая веб-версия на Three.js: модель сжата до ~26 МБ, сенсорное управление (джойстик слева, свайп-обзор справа, кнопки ▲ ▼ ⚡ ☀ 📍 ⚙), небо, облака, солнечные лучи, время суток и погода. Ничего устанавливать не нужно. *(made just for fun)*
+
+**[Open directly in the browser (iPhone / Android / PC)](https://fastezz77-cpu.github.io/suponevo-3d-godot/)** — lightweight Three.js web version (made just for fun).
+
 # Suponevo 3D District in Godot 4 (made just for fun)
 
 # 3D-микрорайон Супонево (Звенигород) в Godot 4 (made just for fun)
