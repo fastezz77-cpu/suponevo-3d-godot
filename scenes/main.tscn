@@ -1,0 +1,100 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="PackedScene" path="res://models/suponevo_district.glb" id="1_model"]
+[ext_resource type="Script" path="res://scripts/setup_cycles_look.gd" id="2_cycles"]
+[ext_resource type="Script" path="res://scripts/free_camera.gd" id="3_cam"]
+[ext_resource type="Shader" path="res://shaders/realistic_sky_clouds.gdshader" id="4_skyshader"]
+[ext_resource type="Script" path="res://scripts/weather_ui.gd" id="5_weather"]
+[ext_resource type="Script" path="res://scripts/mobile_controls.gd" id="6_mobile"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
+shader = ExtResource("4_skyshader")
+shader_parameter/sun_color = Color(1, 0.94, 0.84, 1)
+shader_parameter/sun_disk_size = 0.022
+shader_parameter/sun_glow_strength = 0.55
+shader_parameter/cloud_coverage = 0.42
+shader_parameter/cloud_darkness = 0.14
+shader_parameter/cloud_speed = 0.012
+shader_parameter/fog_amount = 0.08
+shader_parameter/lightning_flash = 0.0
+shader_parameter/star_intensity = 0.0
+shader_parameter/sky_brightness = 0.88
+
+[sub_resource type="Sky" id="Sky_cycles"]
+sky_material = SubResource("ShaderMaterial_sky")
+radiance_size = 3
+
+[sub_resource type="Environment" id="Environment_cycles"]
+background_mode = 2
+sky = SubResource("Sky_cycles")
+ambient_light_source = 3
+ambient_light_sky_contribution = 0.75
+reflected_light_source = 2
+tonemap_mode = 3
+tonemap_exposure = 0.88
+tonemap_white = 6.0
+ssao_enabled = true
+ssao_radius = 1.4
+ssao_intensity = 1.2
+ssao_power = 1.4
+sdfgi_enabled = true
+sdfgi_use_occlusion = false
+sdfgi_cascades = 3
+sdfgi_min_cell_size = 0.5
+sdfgi_energy = 0.95
+glow_enabled = true
+glow_normalized = true
+glow_intensity = 0.45
+glow_strength = 0.75
+glow_bloom = 0.08
+glow_blend_mode = 1
+glow_hdr_threshold = 1.15
+volumetric_fog_enabled = true
+volumetric_fog_density = 0.0036
+volumetric_fog_albedo = Color(1, 0.96, 0.88, 1)
+volumetric_fog_anisotropy = 0.84
+volumetric_fog_length = 240.0
+volumetric_fog_detail_spread = 2.0
+volumetric_fog_ambient_inject = 0.18
+volumetric_fog_sky_affect = 0.32
+volumetric_fog_temporal_reprojection_enabled = true
+
+[node name="Main" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_cycles")
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.743145, 0.293328, -0.601411, 0, 0.898794, 0.438371, 0.669131, -0.325773, 0.667934, 0, 120, 0)
+light_color = Color(1, 0.94, 0.84, 1)
+light_energy = 1.45
+light_indirect_energy = 1.1
+light_volumetric_fog_energy = 5.5
+light_angular_distance = 1.2
+shadow_enabled = true
+shadow_bias = 0.04
+shadow_normal_bias = 1.2
+shadow_blur = 1.4
+directional_shadow_mode = 2
+directional_shadow_split_1 = 0.08
+directional_shadow_split_2 = 0.22
+directional_shadow_split_3 = 0.52
+directional_shadow_blend_splits = true
+directional_shadow_max_distance = 320.0
+
+[node name="FreeCamera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.43, 2.4, 0.18)
+current = true
+fov = 60.0
+near = 0.08
+far = 1600.0
+script = ExtResource("3_cam")
+
+[node name="SuponevoDistrict" parent="." instance=ExtResource("1_model")]
+script = ExtResource("2_cycles")
+
+[node name="WeatherSystem" type="Node" parent="."]
+script = ExtResource("5_weather")
+
+[node name="MobileControls" type="CanvasLayer" parent="."]
+script = ExtResource("6_mobile")
