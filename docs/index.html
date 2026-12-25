@@ -7,6 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0b1220">
 <title>Супонево 3D — веб-версия (made just for fun)</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
 <style>
   :root { --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px); }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -14,10 +15,11 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; position: fixed; inset: 0; }
   canvas#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
-  #rays { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: screen; }
+  #rays { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: screen; z-index: 2; }
+  #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 3; }
 
   /* ---------- loading ---------- */
-  #loader { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+  #loader { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center;
     background: radial-gradient(120% 90% at 50% 20%, #1d3a66 0%, #0d1b33 45%, #070c17 100%); transition: opacity .6s ease; }
   #loader.done { opacity: 0; pointer-events: none; }
   .lcard { width: min(440px, 86vw); text-align: center; padding: 28px 22px; }
@@ -30,38 +32,103 @@
   .lstatus { margin-top: 14px; font-size: 13px; color: #8fa3c7; min-height: 18px; }
   .lerr { margin-top: 12px; color: #ffb4b4; font-size: 13px; white-space: pre-wrap; }
 
+  /* ---------- MAIN MENU ---------- */
+  #mainMenu { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center;
+    padding: calc(20px + var(--safe-t)) calc(24px + var(--safe-r)) calc(20px + var(--safe-b)) calc(clamp(20px, 5vw, 72px) + var(--safe-l));
+    background: linear-gradient(95deg, rgba(6,12,24,.72) 0%, rgba(6,12,24,.36) 44%, rgba(6,12,24,0) 78%);
+    transition: opacity .45s ease; pointer-events: auto; }
+  #mainMenu.hidden { opacity: 0; pointer-events: none; }
+  .menuBox { width: min(390px, 88vw); display: flex; flex-direction: column; gap: 14px; }
+  .menuBrand h1 { margin: 0; font-size: clamp(32px, 5.2vw, 52px); font-weight: 900; letter-spacing: 1px; line-height: 1.02;
+    background: linear-gradient(135deg, #ffffff 10%, #ffe6b3 58%, #ffb347 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 6px 24px rgba(255,168,60,.35)); }
+  .menuBrand .sub { margin-top: 6px; font-size: 14px; color: #d6e4ff; letter-spacing: .3px; opacity: .92; }
+  .menuBrand .tags { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .menuBrand .tag { font-size: 11px; font-weight: 600; padding: 4px 9px; border-radius: 99px; background: rgba(255,255,255,.12);
+    border: 1px solid rgba(255,255,255,.18); color: #eef5ff; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  #inviteBanner { display: none; padding: 11px 13px; border-radius: 14px; background: rgba(40,210,140,.22); border: 1px solid rgba(100,255,180,.5);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font-size: 13px; align-items: center; justify-content: space-between; gap: 10px; }
+  #inviteBanner.show { display: flex; }
+  .mbtn { width: 100%; padding: 15px 18px; border-radius: 14px; border: 1px solid rgba(255,255,255,.22);
+    background: rgba(12,22,40,.68); color: #fff; font-size: 16px; font-weight: 700; text-align: left; cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); transition: transform .12s, background .15s, border-color .15s; }
+  .mbtn:hover { background: rgba(24,42,74,.82); border-color: rgba(130,220,255,.55); transform: translateX(3px); }
+  .mbtn:active { transform: scale(.98); }
+  .mbtn.primary { background: linear-gradient(135deg, rgba(56,217,255,.88), rgba(255,168,68,.88)); color: #071322; border-color: rgba(255,240,200,.7);
+    box-shadow: 0 10px 28px rgba(255,168,68,.28); }
+  .mbtn.primary:hover { filter: brightness(1.07); }
+  .mbtn small { font-size: 11px; font-weight: 600; opacity: .78; }
+  .menuFoot { font-size: 12px; color: rgba(220,235,255,.72); margin-top: 2px; }
+
+  /* ---------- COOP MODAL ---------- */
+  #coopModal { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center;
+    background: rgba(5,10,20,.62); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); padding: 16px; }
+  #coopModal.open { display: flex; }
+  .modalCard { width: min(440px, 94vw); max-height: calc(100dvh - 32px); overflow-y: auto; padding: 20px 20px 18px; border-radius: 18px;
+    background: rgba(11,20,38,.94); border: 1px solid rgba(130,210,255,.28); box-shadow: 0 20px 60px rgba(0,0,0,.6); position: relative; }
+  .modalCard h2 { margin: 0 0 6px; font-size: 20px; font-weight: 800; }
+  .modalCard p.desc { margin: 0 0 14px; font-size: 13px; color: #a7bce0; line-height: 1.4; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; font-weight: 600; color: #9ab3da; margin-bottom: 5px; }
+  .field input { width: 100%; padding: 11px 13px; border-radius: 11px; border: 1px solid rgba(255,255,255,.2);
+    background: rgba(255,255,255,.07); color: #fff; font-size: 15px; outline: none; user-select: text; -webkit-user-select: text; }
+  .field input:focus { border-color: #38d9ff; background: rgba(56,217,255,.1); }
+  .coopRow { display: flex; gap: 8px; }
+  .coopRow input { flex: 1; text-transform: uppercase; letter-spacing: 1px; font-weight: 700; }
+  .cbtn { padding: 11px 15px; border-radius: 11px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.1);
+    color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+  .cbtn.go { background: linear-gradient(135deg, #38d9ff, #36f1a2); color: #051624; border-color: transparent; }
+  .cbtn.full { width: 100%; margin-bottom: 10px; }
+  .cbtn:active { transform: scale(.97); }
+  .coopDivider { text-align: center; font-size: 12px; color: #7e96bd; margin: 10px 0; }
+  #coopStatus { margin-top: 10px; font-size: 13px; color: #8fe8ff; min-height: 18px; line-height: 1.35; }
+  #coopStatus.err { color: #ff9c9c; }
+  .roomBox { display: none; margin-top: 12px; padding: 12px; border-radius: 12px; background: rgba(56,217,255,.12); border: 1px solid rgba(56,217,255,.35); }
+  .roomBox.show { display: block; }
+  .roomCodeBig { font-size: 26px; font-weight: 900; letter-spacing: 2px; color: #7be8ff; text-align: center; margin: 4px 0 10px; }
+
   /* ---------- HUD ---------- */
-  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; transition: opacity .3s; }
+  body.in-menu #hud { opacity: 0; pointer-events: none; }
+  #topLeft { position: absolute; top: calc(10px + var(--safe-t)); left: calc(12px + var(--safe-l)); display: flex; gap: 6px; align-items: center; pointer-events: auto; max-width: 52vw; }
+  #title { font-size: 13px; padding: 5px 10px; border-radius: 9px; background: rgba(8,14,26,.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #title b { font-weight: 700; } #title span { color: #a9bad8; }
+  #coopBadge { display: none; font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 9px; background: rgba(16,60,46,.78);
+    border: 1px solid rgba(80,255,170,.5); color: #b8ffda; cursor: pointer; white-space: nowrap; }
+  #coopBadge.show { display: inline-flex; align-items: center; gap: 5px; }
+
   #topRight { position: absolute; top: calc(10px + var(--safe-t)); right: calc(12px + var(--safe-r)); display: flex; gap: 6px; align-items: center; pointer-events: auto; }
-  #fps { font-size: 13px; font-weight: 600; padding: 5px 9px; border-radius: 9px; background: rgba(8,14,26,.58); color: #c8ffd0;
-    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); font-variant-numeric: tabular-nums; pointer-events: none; }
-  .topbtn { width: 34px; height: 34px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2); background: rgba(10,18,34,.6);
-    color: #fff; font-size: 16px; display: flex; align-items: center; justify-content: center; cursor: pointer;
+  #fps { font-size: 13px; font-weight: 700; padding: 5px 9px; border-radius: 9px; background: rgba(8,14,26,.62); color: #c8ffd0;
+    font-variant-numeric: tabular-nums; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); min-width: 66px; text-align: center; }
+  .topbtn { width: 38px; height: 38px; border-radius: 10px; border: 1px solid rgba(255,255,255,.22); background: rgba(8,14,26,.62);
+    color: #fff; font-size: 17px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
     backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); padding: 0; }
   .topbtn.on { background: rgba(56,217,255,.72); border-color: #a8f0ff; color: #05131f; }
   .topbtn:active { transform: scale(.93); }
 
-  #title { position: absolute; top: calc(10px + var(--safe-t)); left: calc(12px + var(--safe-l)); font-size: 13px; padding: 5px 10px; border-radius: 9px;
-    background: rgba(8,14,26,.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); max-width: 52vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #title b { font-weight: 700; } #title span { color: #a9bad8; }
   #place { position: absolute; left: 50%; top: calc(54px + var(--safe-t)); transform: translateX(-50%); padding: 7px 14px; border-radius: 99px;
-    background: rgba(8,14,26,.68); font-size: 14px; opacity: 0; transition: opacity .35s; white-space: nowrap; max-width: 90vw; overflow: hidden; text-overflow: ellipsis; }
+    background: rgba(8,14,26,.72); font-size: 14px; opacity: 0; transition: opacity .35s; white-space: nowrap; max-width: 90vw; overflow: hidden; text-overflow: ellipsis; }
   #place.show { opacity: 1; }
   #hint { position: absolute; left: 50%; bottom: calc(14px + var(--safe-b)); transform: translateX(-50%); font-size: 12px; color: #dbe5f7;
-    background: rgba(8,14,26,.58); padding: 6px 12px; border-radius: 10px; opacity: .92; transition: opacity 1s; white-space: nowrap; max-width: 94vw; overflow: hidden; text-overflow: ellipsis; }
+    background: rgba(8,14,26,.62); padding: 6px 12px; border-radius: 10px; opacity: .92; transition: opacity .8s; white-space: nowrap; max-width: 94vw; overflow: hidden; text-overflow: ellipsis; }
   body.touch #hint { display: none; }
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%;
+    background: rgba(255,255,255,.55); box-shadow: 0 0 6px rgba(0,0,0,.6); display: none; pointer-events: none; }
+  body.locked #crosshair { display: block; }
 
   /* context action button (door / car) */
   #ctxBtn { position: absolute; left: 50%; bottom: calc(88px + var(--safe-b)); transform: translateX(-50%); pointer-events: auto;
     display: none; align-items: center; gap: 8px; padding: 11px 20px; border-radius: 99px;
-    border: 1.5px solid rgba(110,230,255,.85); background: rgba(10,26,48,.82); color: #fff; font-size: 15px; font-weight: 700;
+    border: 1.5px solid rgba(110,230,255,.85); background: rgba(10,26,48,.86); color: #fff; font-size: 15px; font-weight: 700;
     backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 6px 24px rgba(0,180,255,.35); cursor: pointer; touch-action: manipulation; }
   #ctxBtn.show { display: inline-flex; }
   #ctxBtn:active { transform: translateX(-50%) scale(.95); }
 
   /* speedometer */
   #speedo { position: absolute; left: 50%; bottom: calc(18px + var(--safe-b)); transform: translateX(-50%); display: none;
-    min-width: 176px; padding: 9px 16px 10px; border-radius: 16px; background: rgba(8,14,28,.74); border: 1px solid rgba(80,220,255,.35);
+    min-width: 176px; padding: 9px 16px 10px; border-radius: 16px; background: rgba(8,14,28,.76); border: 1px solid rgba(80,220,255,.35);
     backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); text-align: center; box-shadow: 0 8px 28px rgba(0,0,0,.4); }
   #speedo.show { display: block; }
   .sp-top { display: flex; align-items: baseline; justify-content: center; gap: 8px; }
@@ -73,83 +140,125 @@
   body.touch #speedo { bottom: auto; top: calc(52px + var(--safe-t)); padding: 6px 14px 7px; min-width: 150px; }
   body.touch #speedo #spVal { font-size: 24px; }
 
-  /* joystick */
+  /* joystick & touch buttons */
   #joy { position: absolute; left: calc(22px + var(--safe-l)); bottom: calc(24px + var(--safe-b)); width: 128px; height: 128px; border-radius: 50%;
     background: rgba(255,255,255,.08); border: 2px solid rgba(255,255,255,.24); display: none; pointer-events: none; }
   #joy .knob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%;
-    background: rgba(255,255,255,.32); border: 2px solid rgba(255,255,255,.55); box-shadow: 0 4px 14px rgba(0,0,0,.3); }
+    background: rgba(255,255,255,.42); border: 2px solid rgba(255,255,255,.78); }
   body.touch:not(.driving) #joy { display: block; }
 
-  /* touch buttons: foot / jetpack / free */
-  #btnsFoot { position: absolute; right: calc(14px + var(--safe-r)); bottom: calc(18px + var(--safe-b)); display: none;
-    grid-template-columns: repeat(3, 54px); grid-template-rows: repeat(2, 54px); gap: 9px; pointer-events: none; }
+  #btnsFoot { position: absolute; right: calc(16px + var(--safe-r)); bottom: calc(22px + var(--safe-b)); display: none;
+    grid-template-columns: repeat(3, 56px); gap: 10px; pointer-events: auto; }
   body.touch:not(.driving) #btnsFoot { display: grid; }
+  .tb { width: 56px; height: 56px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.28); background: rgba(10,18,34,.62);
+    color: #fff; font-size: 21px; display: flex; align-items: center; justify-content: center;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); padding: 0; touch-action: none; }
+  .tb.on { background: rgba(56,217,255,.75); border-color: #a8f0ff; color: #05131f; }
+  .tb:active { transform: scale(.92); }
 
-  /* touch buttons: driving */
-  #carSteer { position: absolute; left: calc(16px + var(--safe-l)); bottom: calc(22px + var(--safe-b)); display: none; gap: 12px; pointer-events: none; }
+  #carSteer { position: absolute; left: calc(16px + var(--safe-l)); bottom: calc(24px + var(--safe-b)); display: none; gap: 12px; pointer-events: auto; }
   body.touch.driving #carSteer { display: flex; }
-  #carPedals { position: absolute; right: calc(14px + var(--safe-r)); bottom: calc(18px + var(--safe-b)); display: none;
-    grid-template-columns: repeat(2, 66px); grid-template-rows: repeat(2, 58px); gap: 9px; pointer-events: none; }
+  .steerBtn { width: 72px; height: 72px; border-radius: 18px; border: 1.5px solid rgba(255,255,255,.32); background: rgba(10,18,34,.66);
+    color: #fff; font-size: 28px; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); touch-action: none; }
+  .steerBtn.on { background: rgba(56,217,255,.72); color: #05131f; border-color: #fff; }
+
+  #carPedals { position: absolute; right: calc(16px + var(--safe-r)); bottom: calc(24px + var(--safe-b)); display: none;
+    grid-template-columns: repeat(2, 70px); gap: 10px; pointer-events: auto; }
   body.touch.driving #carPedals { display: grid; }
+  .pedal { height: 64px; border-radius: 16px; border: 1.5px solid rgba(255,255,255,.3); background: rgba(10,18,34,.7);
+    color: #fff; font-size: 13px; font-weight: 800; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    line-height: 1.15; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); touch-action: none; padding: 0; }
+  .pedal.gas { background: rgba(34,197,94,.42); border-color: rgba(134,239,172,.65); }
+  .pedal.gas.on { background: rgba(34,197,94,.85); color: #041b0c; }
+  .pedal.brake { background: rgba(239,68,68,.42); border-color: rgba(252,165,165,.65); }
+  .pedal.brake.on { background: rgba(239,68,68,.85); color: #220404; }
+  .pedal.drift { background: rgba(250,204,21,.34); border-color: rgba(254,240,138,.6); }
+  .pedal.drift.on { background: rgba(250,204,21,.85); color: #1f1600; }
+  .pedal.exit { background: rgba(56,217,255,.34); border-color: rgba(125,233,255,.65); }
 
-  .tb { pointer-events: auto; width: 54px; height: 54px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.28); color: #fff;
-    background: rgba(10,18,34,.58); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-size: 22px; display: flex; align-items: center; justify-content: center;
-    touch-action: none; padding: 0; box-shadow: 0 4px 14px rgba(0,0,0,.28); cursor: pointer; }
-  .tb.on { background: rgba(56,217,255,.8); border-color: #b8f4ff; color: #04131e; }
-  .tb.warn { background: rgba(255,176,70,.8); border-color: #ffe0a8; color: #1b1104; }
-  .tb:active { transform: scale(.93); }
-  .steerBtn { pointer-events: auto; width: 68px; height: 68px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.32); color: #fff;
-    background: rgba(10,18,34,.62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-size: 26px; display: flex; align-items: center; justify-content: center; touch-action: none; }
-  .steerBtn.on { background: rgba(56,217,255,.75); color: #04131e; }
-  .pedal { pointer-events: auto; width: 66px; height: 58px; border-radius: 16px; border: 1.5px solid rgba(255,255,255,.28); color: #fff;
-    background: rgba(10,18,34,.64); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-size: 13px; font-weight: 800;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; touch-action: none; line-height: 1.15; }
-  .pedal.gas { border-color: rgba(80,255,160,.6); background: rgba(12,52,36,.72); }
-  .pedal.gas.on { background: rgba(50,220,130,.85); color: #041d10; }
-  .pedal.brake { border-color: rgba(255,100,115,.6); background: rgba(56,16,24,.72); }
-  .pedal.brake.on { background: rgba(255,80,95,.85); color: #1e0508; }
-  .pedal.drift { border-color: rgba(255,190,70,.6); background: rgba(52,38,12,.72); }
-  .pedal.drift.on { background: rgba(255,180,60,.9); color: #1e1202; }
-  .pedal.exit { border-color: rgba(120,210,255,.55); background: rgba(14,32,54,.72); }
-
-  /* panel */
-  #panel { position: absolute; right: calc(12px + var(--safe-r)); top: calc(50px + var(--safe-t)); width: min(336px, calc(100vw - 24px - var(--safe-l) - var(--safe-r)));
-    max-height: calc(100vh - 74px - var(--safe-t) - var(--safe-b)); overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y;
-    background: rgba(10,16,30,.86); border: 1px solid rgba(255,255,255,.14); border-radius: 16px; padding: 14px; pointer-events: auto;
-    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); display: none; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
-  #panel.open { display: block; }
-  #panel h3 { margin: 11px 0 7px; font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: #9fb4d8; font-weight: 700; }
-  #panel h3:first-child { margin-top: 0; }
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  /* ---------- PAUSE / SETTINGS OVERLAY (J / Esc) ---------- */
+  #pauseOverlay { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center;
+    background: rgba(5,10,20,.64); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    padding: calc(14px + var(--safe-t)) calc(14px + var(--safe-r)) calc(14px + var(--safe-b)) calc(14px + var(--safe-l)); pointer-events: auto; }
+  #pauseOverlay.open { display: flex; }
+  .pauseCard { width: min(560px, 95vw); max-height: calc(100dvh - 28px); overflow-y: auto; -webkit-overflow-scrolling: touch;
+    background: rgba(10,18,34,.92); border: 1px solid rgba(255,255,255,.18); border-radius: 20px; padding: 18px 20px;
+    box-shadow: 0 22px 64px rgba(0,0,0,.62); }
+  .pauseHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 10px; }
+  .pauseHead h2 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: .3px; }
+  .pauseActions { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+  .pBigBtn { flex: 1; min-width: 140px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.2);
+    background: rgba(255,255,255,.09); color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
+  .pBigBtn.resume { background: linear-gradient(135deg, #38d9ff, #ffb347); color: #061322; border-color: transparent; }
+  .pBigBtn.danger { background: rgba(255,90,90,.18); border-color: rgba(255,120,120,.4); color: #ffd4d4; }
+  .pTabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .pTab { flex: 1; padding: 8px 6px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06);
+    color: #c2d4f0; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .pTab.active { background: rgba(56,217,255,.24); border-color: rgba(120,230,255,.7); color: #fff; }
+  .pPane { display: none; }
+  .pPane.active { display: block; }
+  .pauseCard h3 { margin: 12px 0 7px; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: #95add4; }
+  .pauseCard h3:first-child { margin-top: 2px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .grid.two { grid-template-columns: repeat(2, 1fr); }
-  .pb { border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.07); color: #eef3ff; border-radius: 10px; padding: 8px 6px; font-size: 13px; cursor: pointer; touch-action: manipulation; }
-  .pb.sel { background: rgba(255,176,70,.85); color: #1a1206; border-color: #ffd08a; font-weight: 700; }
-  .pb.accent { background: rgba(56,217,255,.22); border-color: rgba(56,217,255,.55); color: #c8f5ff; font-weight: 700; }
-  .slider { display: flex; align-items: center; gap: 10px; margin-top: 9px; font-variant-numeric: tabular-nums; }
-  .slider input { flex: 1; accent-color: #ffb347; height: 28px; touch-action: pan-x; }
-  .row { display: flex; align-items: center; justify-content: space-between; margin-top: 9px; font-size: 13.5px; }
-  .sw { width: 46px; height: 26px; border-radius: 99px; background: rgba(255,255,255,.18); position: relative; border: none; cursor: pointer; }
-  .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .15s; }
-  .sw.on { background: #ffb347; } .sw.on::after { left: 23px; }
-  .close { position: absolute; right: 10px; top: 8px; background: none; border: none; color: #c9d6ef; font-size: 20px; cursor: pointer; }
-  #flash { position: fixed; inset: 0; background: #e8f0ff; opacity: 0; pointer-events: none; z-index: 5; }
-  @media (max-height: 430px) {
-    #btnsFoot { grid-template-columns: repeat(6, 46px); grid-template-rows: 46px; }
-    .tb { width: 46px; height: 46px; font-size: 19px; }
-    #joy { width: 108px; height: 108px; }
+  .grid.four { grid-template-columns: repeat(4, 1fr); }
+  .pb { padding: 9px 7px; border-radius: 10px; border: 1px solid rgba(255,255,255,.15); background: rgba(255,255,255,.07);
+    color: #eef3ff; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .pb.sel { background: rgba(56,217,255,.26); border-color: #6ce3ff; color: #fff; }
+  .pb.accent { background: rgba(255,179,71,.24); border-color: rgba(255,195,95,.65); color: #fff3d6; }
+  .slider { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 13px; color: #cddbf3; }
+  .slider input[type=range] { flex: 1; accent-color: #38d9ff; }
+  .row { display: flex; align-items: center; justify-content: space-between; margin: 8px 0; font-size: 14px; }
+  .sw { width: 44px; height: 24px; border-radius: 99px; border: 0; background: rgba(255,255,255,.22); position: relative; cursor: pointer; transition: background .2s; }
+  .sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .2s; }
+  .sw.on { background: #38d9ff; }
+  .sw.on::after { transform: translateX(20px); }
+  .closeX { position: absolute; right: 14px; top: 14px; width: 32px; height: 32px; border-radius: 9px; border: 1px solid rgba(255,255,255,.18);
+    background: rgba(255,255,255,.08); color: #fff; font-size: 15px; cursor: pointer; }
+
+  /* ---------- LANDSCAPE MOBILE LAYOUT (iPhone / Android horizontal) ---------- */
+  @media (orientation: landscape) and (max-height: 540px) {
+    #topLeft { top: calc(6px + var(--safe-t)); left: calc(8px + var(--safe-l)); }
+    #title { font-size: 11px; padding: 4px 8px; }
+    #title span { display: none; }
+    #topRight { top: calc(6px + var(--safe-t)); right: calc(8px + var(--safe-r)); gap: 5px; }
+    .topbtn { width: 32px; height: 32px; font-size: 15px; border-radius: 8px; }
+    #fps { font-size: 11px; padding: 4px 7px; min-width: 56px; }
+    #place { top: calc(42px + var(--safe-t)); font-size: 12px; padding: 5px 12px; }
+    #joy { left: calc(14px + var(--safe-l)); bottom: calc(12px + var(--safe-b)); width: 104px; height: 104px; }
+    #joy .knob { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+    #btnsFoot { right: calc(12px + var(--safe-r)); bottom: calc(12px + var(--safe-b)); grid-template-columns: repeat(3, 48px); gap: 8px; }
+    .tb { width: 48px; height: 48px; font-size: 18px; }
+    #ctxBtn { bottom: calc(14px + var(--safe-b)); padding: 8px 16px; font-size: 13px; }
+    #carSteer { left: calc(12px + var(--safe-l)); bottom: calc(12px + var(--safe-b)); gap: 8px; }
+    .steerBtn { width: 60px; height: 60px; font-size: 24px; border-radius: 14px; }
+    #carPedals { right: calc(12px + var(--safe-r)); bottom: calc(12px + var(--safe-b)); grid-template-columns: repeat(2, 62px); gap: 7px; }
+    .pedal { height: 52px; font-size: 11px; border-radius: 12px; }
+    body.touch #speedo { top: calc(6px + var(--safe-t)); padding: 4px 12px 5px; min-width: 126px; }
+    body.touch #speedo #spVal { font-size: 20px; }
+    #mainMenu { padding: 12px calc(18px + var(--safe-r)) 12px calc(22px + var(--safe-l)); }
+    .menuBox { width: min(350px, 52vw); gap: 9px; }
+    .menuBrand h1 { font-size: 30px; }
+    .menuBrand .tags { display: none; }
+    .mbtn { padding: 10px 14px; font-size: 14px; }
+    .pauseCard { padding: 12px 16px; max-height: calc(100dvh - 16px); }
+    .pauseHead { margin-bottom: 8px; }
+    .pauseActions { margin-bottom: 8px; }
+    .pBigBtn { padding: 9px 10px; font-size: 13px; }
   }
 </style>
 </head>
-<body>
+<body class="in-menu">
 <canvas id="gl"></canvas>
 <canvas id="rays"></canvas>
 <div id="flash"></div>
 
+<!-- Loader -->
 <div id="loader">
   <div class="lcard">
     <div class="logo">🚀</div>
     <h1>Супонево 3D</h1>
-    <div class="fun">EXO-09 Vanguard · Гиперкар GT-X · (made just for fun)</div>
+    <div class="fun">EXO-09 Vanguard · Гиперкар GT-X · 62 магазина · (made just for fun)</div>
     <div class="bar"><i id="barfill"></i></div>
     <div class="lrow"><span id="lpct">0%</span><span id="lmb">0.0 / 28.3 МБ</span></div>
     <div class="lstatus" id="lstatus">Подготовка…</div>
@@ -157,15 +266,76 @@
   </div>
 </div>
 
+<!-- Main Menu (Panorama + Golden Sunbeams) -->
+<div id="mainMenu" class="hidden">
+  <div class="menuBox">
+    <div class="menuBrand">
+      <h1>СУПОНЕВО 3D</h1>
+      <div class="sub">(made just for fun)</div>
+      <div class="tags">
+        <span class="tag">🚀 Джетпак</span>
+        <span class="tag">🚗 Vanguard GT-X</span>
+        <span class="tag">🚪 62 магазина</span>
+        <span class="tag">🌐 Кроссплей ПК + Телефон</span>
+      </div>
+    </div>
+    <div id="inviteBanner">
+      <span id="inviteText">👥 Приглашение в комнату</span>
+      <button class="cbtn go" id="inviteJoinBtn">Войти</button>
+    </div>
+    <button class="mbtn primary" id="btnSingle"><span>▶ Одиночный режим</span><small>Свободный мир</small></button>
+    <button class="mbtn" id="btnCoop"><span>👥 Кооператив</span><small>Кроссплей WebRTC</small></button>
+    <button class="mbtn" id="btnMenuSettings"><span>⚙ Настройки</span><small>Графика и управление</small></button>
+    <div class="menuFoot">Мышь — обзор без ПКМ · WASD — движение · E — двери и авто · J / Esc — Пауза</div>
+  </div>
+</div>
+
+<!-- Coop Modal -->
+<div id="coopModal">
+  <div class="modalCard">
+    <button class="closeX" id="coopClose" aria-label="Закрыть">✕</button>
+    <h2>👥 Кооператив (Кроссплей)</h2>
+    <p class="desc">Играйте вместе с ПК, iPhone и Android напрямую через WebRTC — создайте комнату и отправьте другу код или ссылку.</p>
+    <div class="field">
+      <label for="coopNick">Ваш никнейм</label>
+      <input id="coopNick" type="text" maxlength="18" placeholder="Игрок_1234">
+    </div>
+    <button class="cbtn go full" id="coopHostBtn">✨ Создать комнату и войти</button>
+    <div class="roomBox" id="coopRoomBox">
+      <div style="font-size:12px;color:#b8d4f4;text-align:center;">Код вашей комнаты:</div>
+      <div class="roomCodeBig" id="coopCodeShow">SUP-0000</div>
+      <div class="coopRow">
+        <button class="cbtn full" id="coopCopyLink" style="margin:0;">📋 Скопировать ссылку</button>
+        <button class="cbtn go" id="coopEnterHosted">▶ В игру</button>
+      </div>
+    </div>
+    <div class="coopDivider">— или подключиться к другу —</div>
+    <div class="field">
+      <label for="coopJoinInput">Код комнаты (например 4829 или SUP-4829)</label>
+      <div class="coopRow">
+        <input id="coopJoinInput" type="text" maxlength="12" placeholder="4829">
+        <button class="cbtn go" id="coopJoinBtn">Войти</button>
+      </div>
+    </div>
+    <div id="coopStatus"></div>
+  </div>
+</div>
+
+<!-- In-game HUD -->
 <div id="hud">
-  <div id="title"><b>Супонево 3D</b> <span>(made just for fun)</span></div>
+  <div id="topLeft">
+    <div id="title"><b>Супонево 3D</b> <span>(made just for fun)</span></div>
+    <button id="coopBadge" title="Нажмите, чтобы скопировать ссылку-приглашение">🟢 SUP-0000 · 👥 1</button>
+  </div>
   <div id="topRight">
     <button class="topbtn" id="tCam" title="Камера: 3-е лицо / Свободная (V)">📷</button>
     <button class="topbtn" id="tLights" title="Фары гиперкара (L)">💡</button>
     <button class="topbtn" id="tPlace" title="Следующая точка обзора">📍</button>
-    <button class="topbtn" id="tWeather" title="Погода и настройки (J)">☀</button>
+    <button class="topbtn" id="tFull" title="Полный экран / Горизонтальный режим">⛶</button>
+    <button class="topbtn" id="tPause" title="Пауза и настройки (J / Esc)">⏸</button>
     <div id="fps">— FPS</div>
   </div>
+  <div id="crosshair"></div>
   <div id="place"></div>
   <button id="ctxBtn">🚪 Открыть</button>
 
@@ -174,7 +344,7 @@
     <div class="sp-bar"><div id="spFill"></div></div>
   </div>
 
-  <div id="hint">WASD — движение · Space — прыжок · Shift — бег · F — джетпак · C — присед · E — дверь/машина · G — эмоции · L — фары · R — вызвать авто · V — камера · J — погода</div>
+  <div id="hint">Мышь — обзор · WASD — движение · Space — прыжок · F — джетпак · E — дверь/машина · J / Esc — Пауза</div>
 
   <div id="joy"><div class="knob"></div></div>
 
@@ -185,7 +355,7 @@
     <button class="tb" id="bBoost" aria-label="Бег / Форсаж">⚡</button>
     <button class="tb" id="bEmote" aria-label="Эмоция">✋</button>
     <button class="tb" id="bDown" aria-label="Присед / Вниз">🧎</button>
-    <button class="tb" id="bMenu" aria-label="Меню">⚙</button>
+    <button class="tb" id="bMenu" aria-label="Пауза">⏸</button>
   </div>
 
   <!-- Driving touch controls -->
@@ -199,44 +369,74 @@
     <button class="pedal exit" id="bExitCar">🚗<br>ВЫЙТИ</button>
     <button class="pedal brake" id="bBrake">▼<br>ТОРМОЗ</button>
   </div>
+</div>
 
-  <div id="panel">
-    <button class="close" id="pClose" aria-label="Закрыть">✕</button>
-    <h3>Персонаж и транспорт</h3>
-    <div class="grid two">
-      <button class="pb accent" id="pSummonCar">🚗 Вызвать GT-X</button>
-      <button class="pb" id="pJetToggle">🚀 Джетпак</button>
-      <button class="pb" id="pCamToggle">📷 Свободн. камера</button>
-      <button class="pb" id="pLightsToggle">💡 Фары: ВКЛ</button>
+<!-- Pause / Settings Overlay (J / Esc) -->
+<div id="pauseOverlay">
+  <div class="pauseCard">
+    <div class="pauseHead">
+      <h2 id="pauseTitle">⏸ ПАУЗА</h2>
+      <span id="pauseSub" style="font-size:12px;color:#8fa8cf;">J / Esc — закрыть</span>
     </div>
-    <h3>Время суток</h3>
-    <div class="grid" id="timeBtns">
-      <button class="pb" data-h="7.5">🌅 Утро</button>
-      <button class="pb" data-h="14.5">☀️ День</button>
-      <button class="pb" data-h="18.8">🌇 Закат</button>
-      <button class="pb" data-h="23">🌙 Ночь</button>
+    <div class="pauseActions">
+      <button class="pBigBtn resume" id="pResume">▶ Продолжить</button>
+      <button class="pBigBtn" id="pCoopBtn">👥 Кооператив</button>
+      <button class="pBigBtn danger" id="pToMenu">🏠 Главное меню</button>
     </div>
-    <div class="slider"><span>🕒</span><input type="range" id="timeSlider" min="0" max="24" step="0.1" value="14.5"><span id="timeLabel">14:30</span></div>
-    <h3>Погода</h3>
-    <div class="grid" id="weatherBtns">
-      <button class="pb" data-w="clear">☀️ Ясно</button>
-      <button class="pb" data-w="cloudy">☁️ Облачно</button>
-      <button class="pb" data-w="fog">🌫 Туман</button>
-      <button class="pb" data-w="rain">🌧 Дождь</button>
-      <button class="pb" data-w="storm">⛈ Гроза</button>
-      <button class="pb" data-w="snow">❄️ Снег</button>
+
+    <div class="pTabs">
+      <button class="pTab active" data-tab="settings">⚙ Настройки</button>
+      <button class="pTab" data-tab="weather">☀ Погода</button>
+      <button class="pTab" data-tab="teleport">📍 Телепорт и авто</button>
     </div>
-    <h3>Графика</h3>
-    <div class="grid" id="qualityBtns">
-      <button class="pb" data-q="0">Эконом</button>
-      <button class="pb" data-q="1">Средне</button>
-      <button class="pb" data-q="2">Высоко</button>
+
+    <div class="pPane active" id="pane-settings">
+      <h3>Качество графики</h3>
+      <div class="grid" id="qualityBtns">
+        <button class="pb" data-q="0">Эконом</button>
+        <button class="pb" data-q="1">Средне</button>
+        <button class="pb" data-q="2">Высоко</button>
+      </div>
+      <h3>Управление</h3>
+      <div class="slider"><span>🖱 Мышь</span><input type="range" id="mouseSensSlider" min="0.3" max="2.5" step="0.1" value="1.0"><span id="mouseSensVal">1.0×</span></div>
+      <div class="slider"><span>📱 Тач</span><input type="range" id="touchSensSlider" min="0.3" max="2.5" step="0.1" value="1.0"><span id="touchSensVal">1.0×</span></div>
+      <div class="row"><span>Тени от солнца</span><button class="sw" id="shadowSw"></button></div>
+      <div class="row"><span>Солнечные лучи</span><button class="sw" id="raysSw"></button></div>
+      <div class="row"><span>Сенсорный HUD</span><button class="sw" id="touchSw"></button></div>
+      <div class="row"><span>Полноэкранный / Горизонтальный</span><button class="pb" id="pFullBtn">⛶ Полный экран</button></div>
     </div>
-    <div class="row"><span>Тени от солнца</span><button class="sw" id="shadowSw"></button></div>
-    <div class="row"><span>Солнечные лучи</span><button class="sw" id="raysSw"></button></div>
-    <div class="row"><span>Сенсорное управление</span><button class="sw" id="touchSw"></button></div>
-    <h3>Точки обзора</h3>
-    <div class="grid two" id="placeBtns"></div>
+
+    <div class="pPane" id="pane-weather">
+      <h3>Время суток</h3>
+      <div class="grid four" id="timeBtns">
+        <button class="pb" data-h="7.5">🌅 Утро</button>
+        <button class="pb" data-h="14.5">☀️ День</button>
+        <button class="pb" data-h="18.8">🌇 Закат</button>
+        <button class="pb" data-h="23">🌙 Ночь</button>
+      </div>
+      <div class="slider"><span>🕒</span><input type="range" id="timeSlider" min="0" max="24" step="0.1" value="14.5"><span id="timeLabel">14:30</span></div>
+      <h3>Погода</h3>
+      <div class="grid" id="weatherBtns">
+        <button class="pb" data-w="clear">☀️ Ясно</button>
+        <button class="pb" data-w="cloudy">☁️ Облачно</button>
+        <button class="pb" data-w="fog">🌫 Туман</button>
+        <button class="pb" data-w="rain">🌧 Дождь</button>
+        <button class="pb" data-w="storm">⛈ Гроза</button>
+        <button class="pb" data-w="snow">❄️ Снег</button>
+      </div>
+    </div>
+
+    <div class="pPane" id="pane-teleport">
+      <h3>Персонаж и транспорт</h3>
+      <div class="grid two">
+        <button class="pb accent" id="pSummonCar">🚗 Вызвать GT-X ко мне</button>
+        <button class="pb" id="pJetToggle">🚀 Джетпак</button>
+        <button class="pb" id="pCamToggle">📷 Свободн. камера</button>
+        <button class="pb" id="pLightsToggle">💡 Фары: ВКЛ</button>
+      </div>
+      <h3>Точки обзора (1–8)</h3>
+      <div class="grid two" id="placeBtns"></div>
+    </div>
   </div>
 </div>
 
@@ -253,6 +453,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { Sky } from 'three/addons/objects/Sky.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 const $ = (id) => document.getElementById(id);
 const IS_TOUCH = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -404,7 +605,12 @@ for (let i = 0; i < 34; i++) {
 }
 scene.add(cloudGroup);
 
+
 // ---------------------------------------------------------------- state & viewpoints
+let appScreen = 'menu'; // 'menu' | 'playing' | 'paused'
+let settingsFromMenu = false;
+let suppressLockPause = false;
+
 const state = {
   hour: 14.5,
   weather: 'clear',
@@ -417,6 +623,8 @@ const state = {
   sprint: 3.2,
   mode: 'foot', // 'foot' | 'car' | 'free'
   headlights: true,
+  mouseSens: 1.0,
+  touchSens: 1.0,
 };
 const QUALITY = [
   { name: 'Эконом', pr: 1.0, shadow: 1024, shadowDist: 140, fogMul: 0.7, particles: 0.5, clouds: 18 },
@@ -640,65 +848,94 @@ function playCharAnim(name, { loop = THREE.LoopRepeat, fade = 0.18, clamp = fals
   activeAnimName = name;
 }
 
-// ---------------------------------------------------------------- interactive storefront doors
-const DOOR_SPECS = [
-  { name: 'ПОМАДОМА (к.15)',    x: -6.02,  z: 18.10, nx:  0.96, nz: -0.28 },
-  { name: 'Wildberries (к.15)', x: -9.10,  z: 7.38,  nx:  0.96, nz: -0.28 },
-  { name: 'STKtechnika (к.15)', x:  5.12,  z: -17.50,nx:  0.28, nz:  0.96 },
-  { name: 'Винлаб (к.15)',      x: 13.30,  z: -19.85,nx:  0.28, nz:  0.96 },
-  { name: 'Строитель (к.15)',   x: -13.90, z: -9.23, nx:  0.96, nz: -0.28 },
-  { name: 'Буханка (к.14)',     x:  3.85,  z: 90.70, nx: -0.32, nz: -0.95 },
-  { name: 'Наследие (к.14)',    x: 13.80,  z: 87.30, nx: -0.32, nz: -0.95 },
-  { name: 'Ozon (к.14)',        x: 40.15,  z: 150.60,nx:  0.95, nz: -0.32 },
-  { name: 'МАГНАТ (к.2)',       x: 130.20, z: -75.10,nx: -0.27, nz: -0.96 },
-  { name: 'Ozon (к.2)',         x: 122.95, z: -73.15,nx: -0.27, nz: -0.96 },
-];
+// ---------------------------------------------------------------- ALL 62 interactive storefront doors
+const SHOP_BAY_NAMES = {"V10_Bay_3А (Супонево Life)_39":"Пятёрочка (3А (Супонево Life))","V10_Bay_3А_(Супонево_Life)_39":"Пятёрочка (3А (Супонево Life))","V10_Bay_3А (Супонево Life)_40":"Свин Да Бык (3А (Супонево Life))","V10_Bay_3А_(Супонево_Life)_40":"Свин Да Бык (3А (Супонево Life))","V10_Bay_3А (Супонево Life)_41":"Красное&Белое (3А (Супонево Life))","V10_Bay_3А_(Супонево_Life)_41":"Красное&Белое (3А (Супонево Life))","V10_Bay_3А (Супонево Life)_42":"Планета Здоровья (3А (Супонево Life))","V10_Bay_3А_(Супонево_Life)_42":"Планета Здоровья (3А (Супонево Life))","V10_Bay_3А (Супонево Life)_43":"ВкусВилл (3А (Супонево Life))","V10_Bay_3А_(Супонево_Life)_43":"ВкусВилл (3А (Супонево Life))","V10_Bay_3А (Супонево Life)_44":"Wildberries (3А (Супонево Life))","V10_Bay_3А_(Супонево_Life)_44":"Wildberries (3А (Супонево Life))","V10_Bay_к.1_1":"Здесь был Чехов (к.1)","V10_Bay_к.1_2":"Ваша пицца (к.1)","V10_Bay_к.1_3":"Хмель&Солод (к.1)","V10_Bay_к.1_4":"Аптека Здоровье (к.1)","V10_Bay_к.1_5":"MiX (к.1)","V10_Bay_к.1_6":"Яндекс Маркет / Boxberry (к.1)","V10_Bay_к.2_7":"Улыбка радуги (к.2)","V10_Bay_к.2_8":"Kerama Marazzi (к.2)","V10_Bay_к.2_9":"Ozon (к.2)","V10_Bay_к.2_10":"МАГНАТ (к.2)","V10_Bay_к.3_27":"Мои Документы (к.3)","V10_Bay_к.3_28":"Мила Дент (к.3)","V10_Bay_к.4_16":"First hand (к.4)","V10_Bay_к.4_17":"Салон красоты (к.4)","V10_Bay_к.5_21":"ПОМАДОМА (к.5)","V10_Bay_к.5_22":"Ozon (к.5)","V10_Bay_к.5_23":"Wildberries (к.5)","V10_Bay_к.5_24":"ОдинМед (к.5)","V10_Bay_к.5_25":"ЭКОПродукты (к.5)","V10_Bay_к.5_26":"Пицца Паоло (к.5)","V10_Bay_к.6_61":"Дикси (к.6)","V10_Bay_к.6_62":"Горздрав (к.6)","V10_Bay_к.7_29":"Чижик (к.7)","V10_Bay_к.7_30":"Аптека Апрель (к.7)","V10_Bay_к.7_31":"Планета Здоровья (к.7)","V10_Bay_к.7_32":"Ортека (к.7)","V10_Bay_к.7_33":"Ozon (к.7)","V10_Bay_к.8_34":"Пятёрочка (к.8)","V10_Bay_к.8_35":"Красное&Белое (к.8)","V10_Bay_к.8_36":"Буханка (к.8)","V10_Bay_к.8_37":"Ozon (к.8)","V10_Bay_к.8_38":"Wildberries (к.8)","V10_Bay_к.9_18":"Бирфест (к.9)","V10_Bay_к.9_19":"Арт Рум (к.9)","V10_Bay_к.9_20":"Салон красоты (к.9)","V10_Bay_к.10_11":"Wildberries (к.10)","V10_Bay_к.10_12":"Авокадо (к.10)","V10_Bay_к.10_13":"Яндекс Маркет (к.10)","V10_Bay_к.10_14":"Ozon (к.10)","V10_Bay_к.10_15":"Фермерское мясо (к.10)","V10_Bay_к.11_45":"Мультик (к.11)","V10_Bay_к.11_46":"Пекарня (к.11)","V10_Bay_к.11_47":"Мясной (к.11)","V10_Bay_к.11_48":"ШефПорт (к.11)","V10_Bay_к.11_49":"Папа Крафт (к.11)","V10_Bay_к.11_50":"Ермолино (к.11)","V10_Bay_к.11_51":"Ozon (к.11)","V10_Bay_к.14_58":"Буханка (к.14)","V10_Bay_к.14_59":"Наследие (к.14)","V10_Bay_к.14_60":"Ozon (к.14)","V10_Bay_к.15_52":"ПОМАДОМА (к.15)","V10_Bay_к.15_53":"Красное&Белое (к.15)","V10_Bay_к.15_54":"Винлаб (к.15)","V10_Bay_к.15_55":"Строитель (к.15)","V10_Bay_к.15_56":"STKtechnika.ru (к.15)","V10_Bay_к.15_57":"Wildberries (к.15)"};
 const doors = [];
+let charClips = [];
 
-function buildInteractiveDoors() {
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x263140, metalness: 0.72, roughness: 0.32 });
-  const leafFrameMat = new THREE.MeshStandardMaterial({ color: 0x3b495c, metalness: 0.68, roughness: 0.30 });
+function cutCentralDoorPaneFromBayGlass(geo) {
+  if (!geo || geo.userData.__doorCut) return;
+  geo.userData.__doorCut = true;
+  const pos = geo.attributes.position;
+  if (!pos) return;
+  const isIdx = !!geo.index;
+  const triCount = isIdx ? (geo.index.count / 3) : (pos.count / 3);
+  const keptIdx = [];
+  for (let t = 0; t < triCount; t++) {
+    const i0 = isIdx ? geo.index.getX(t * 3) : t * 3;
+    const i1 = isIdx ? geo.index.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = isIdx ? geo.index.getX(t * 3 + 2) : t * 3 + 2;
+    const cx = (pos.getX(i0) + pos.getX(i1) + pos.getX(i2)) / 3;
+    const cy = (pos.getY(i0) + pos.getY(i1) + pos.getY(i2)) / 3;
+    // Central static door glass pane sits in |x| < 0.56 and y < 2.26 (Blender z < 2.26);
+    // side panoramic windows are |x| > 0.60, upper transom is y > 2.30.
+    if (Math.abs(cx) < 0.56 && cy < 2.26) continue;
+    keptIdx.push(i0, i1, i2);
+  }
+  if (keptIdx.length < triCount * 3) {
+    geo.setIndex(keptIdx);
+    geo.computeBoundingSphere();
+  }
+}
+
+function buildInteractiveDoors(bayNodes) {
+  // Shared geometries & materials for all 62 doors (minimal draw overhead on mobile)
+  const leafW = 1.08, leafH = 2.22;
+  const leafFrameMat = new THREE.MeshStandardMaterial({ color: 0x2c3645, metalness: 0.72, roughness: 0.30 });
   const handleMat = new THREE.MeshStandardMaterial({ color: 0xdbe5f2, metalness: 0.92, roughness: 0.16 });
   const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x8cc8e8, metalness: 0.15, roughness: 0.08, transparent: true, opacity: 0.42
+    color: 0xc8ecff, metalness: 0.10, roughness: 0.06, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide
   });
   glassMaterials.push(glassMat);
 
-  for (const spec of DOOR_SPECS) {
+  const paneGeo = new THREE.BoxGeometry(leafW - 0.12, leafH - 0.20, 0.022);
+  const stileGeo = new THREE.BoxGeometry(0.06, leafH, 0.055);
+  const railBGeo = new THREE.BoxGeometry(leafW, 0.14, 0.055);
+  const railMGeo = new THREE.BoxGeometry(leafW, 0.05, 0.055);
+  const railTGeo = new THREE.BoxGeometry(leafW, 0.07, 0.055);
+  const handleGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.42, 8);
+  const ledGeo = new THREE.BoxGeometry(0.46, 0.03, 0.035);
+
+  const wPos = new THREE.Vector3();
+  const wQuat = new THREE.Quaternion();
+  const outVec = new THREE.Vector3();
+
+  modelRoot.updateMatrixWorld(true);
+  bayNodes.forEach((bay, idx) => {
+    // Storefront glass plane is at local (0, 0, -0.52) with outward normal local (0, 0, -1)
+    wPos.set(0, 0, -0.52);
+    bay.localToWorld(wPos);
+    bay.getWorldQuaternion(wQuat);
+    outVec.set(0, 0, -1).applyQuaternion(wQuat).normalize();
+
     const root = new THREE.Group();
-    const gy = THREE.MathUtils.clamp(sampleGroundY(spec.x, spec.z, 0.2), 0, 0.35);
-    root.position.set(spec.x, gy, spec.z);
-    root.rotation.y = Math.atan2(spec.nx, spec.nz);
+    root.position.set(wPos.x, wPos.y + 0.04, wPos.z);
+    root.rotation.y = Math.atan2(outVec.x, outVec.z);
 
-    // Outer frame (left, right, top)
-    const jambGeo = new THREE.BoxGeometry(0.08, 2.38, 0.14);
-    const jambL = new THREE.Mesh(jambGeo, frameMat); jambL.position.set(-0.58, 1.19, 0);
-    const jambR = new THREE.Mesh(jambGeo, frameMat); jambR.position.set(0.58, 1.19, 0);
-    const header = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.12, 0.16), frameMat); header.position.set(0, 2.38, 0);
     const ledMat = new THREE.MeshBasicMaterial({ color: 0x38d9ff });
-    const led = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.035, 0.04), ledMat); led.position.set(0, 2.38, 0.085);
-    root.add(jambL, jambR, header, led);
+    const led = new THREE.Mesh(ledGeo, ledMat);
+    led.position.set(0, 2.27, 0.04);
+    root.add(led);
 
-    // Hinged door leaf (pivot at left jamb x = -0.53)
+    // Hinged door leaf (pivot at left mullion x = -0.54)
     const hinge = new THREE.Group();
-    hinge.position.set(-0.53, 0, 0);
-    const leafW = 1.06, leafH = 2.30;
-    const pane = new THREE.Mesh(new THREE.BoxGeometry(leafW - 0.12, leafH - 0.20, 0.03), glassMat);
-    pane.position.set(leafW / 2, leafH / 2 + 0.02, 0);
-    const stileL = new THREE.Mesh(new THREE.BoxGeometry(0.065, leafH, 0.065), leafFrameMat); stileL.position.set(0.032, leafH / 2, 0);
-    const stileR = new THREE.Mesh(new THREE.BoxGeometry(0.065, leafH, 0.065), leafFrameMat); stileR.position.set(leafW - 0.032, leafH / 2, 0);
-    const railB = new THREE.Mesh(new THREE.BoxGeometry(leafW, 0.16, 0.065), leafFrameMat); railB.position.set(leafW / 2, 0.08, 0);
-    const railM = new THREE.Mesh(new THREE.BoxGeometry(leafW, 0.06, 0.065), leafFrameMat); railM.position.set(leafW / 2, 1.06, 0);
-    const railT = new THREE.Mesh(new THREE.BoxGeometry(leafW, 0.08, 0.065), leafFrameMat); railT.position.set(leafW / 2, leafH - 0.04, 0);
-    // Double-sided stainless push/pull handle
-    const handleF = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.42, 8), handleMat); handleF.position.set(leafW - 0.12, 1.08, 0.065);
-    const handleB = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.42, 8), handleMat); handleB.position.set(leafW - 0.12, 1.08, -0.065);
+    hinge.position.set(-0.54, 0, 0);
+    const pane = new THREE.Mesh(paneGeo, glassMat); pane.position.set(leafW / 2, leafH / 2 + 0.02, 0);
+    const stileL = new THREE.Mesh(stileGeo, leafFrameMat); stileL.position.set(0.03, leafH / 2, 0);
+    const stileR = new THREE.Mesh(stileGeo, leafFrameMat); stileR.position.set(leafW - 0.03, leafH / 2, 0);
+    const railB = new THREE.Mesh(railBGeo, leafFrameMat); railB.position.set(leafW / 2, 0.07, 0);
+    const railM = new THREE.Mesh(railMGeo, leafFrameMat); railM.position.set(leafW / 2, 1.04, 0);
+    const railT = new THREE.Mesh(railTGeo, leafFrameMat); railT.position.set(leafW / 2, leafH - 0.035, 0);
+    const handleF = new THREE.Mesh(handleGeo, handleMat); handleF.position.set(leafW - 0.12, 1.06, 0.055);
+    const handleB = new THREE.Mesh(handleGeo, handleMat); handleB.position.set(leafW - 0.12, 1.06, -0.055);
     hinge.add(pane, stileL, stileR, railB, railM, railT, handleF, handleB);
     root.add(hinge);
     scene.add(root);
 
+    const prettyName = SHOP_BAY_NAMES[bay.name] || bay.name.replace(/^V10_Bay_/, '');
     doors.push({
-      name: spec.name,
+      idx,
+      name: prettyName,
       root,
       hinge,
       ledMat,
@@ -706,7 +943,16 @@ function buildInteractiveDoors() {
       angle: 0,
       targetAngle: 0,
     });
-  }
+  });
+}
+
+function setDoorState(idx, isOpen, broadcast = true) {
+  const d = doors[idx];
+  if (!d) return;
+  d.open = !!isOpen;
+  d.targetAngle = d.open ? -1.66 : 0; // -95 deg swings cleanly outward (+Z)
+  d.ledMat.color.setHex(d.open ? 0x4dff9e : 0x38d9ff);
+  if (broadcast) coopSendDoor(idx, d.open);
 }
 
 // ---------------------------------------------------------------- Hypercar Vanguard GT-X
@@ -854,33 +1100,89 @@ async function loadAllAssets() {
     gltfLoader.parseAsync(carBuf, './'),
   ]);
 
-  // 1. District map
+  // 1. District map + crystal-clear passable shop glass + collect all 62 V10_Bay_* storefronts
   modelRoot = mapGltf.scene;
-  const box = new THREE.Box3();
+  const bayNodes = [];
   const sz = new THREE.Vector3();
+  const clearShopMatNames = new Set(['v11_clearshopglass', 'mat_shop_clearglass', 'v9_glass_clear']);
+
   modelRoot.traverse((o) => {
+    if ((o.name || '').startsWith('V10_Bay_')) {
+      bayNodes.push(o);
+    }
     if (!o.isMesh) return;
+
+    // Detect if this mesh belongs to a V10_Bay_* storefront
+    let inShopBay = false;
+    let p = o;
+    while (p) {
+      if ((p.name || '').startsWith('V10_Bay_')) { inShopBay = true; break; }
+      p = p.parent;
+    }
+
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    let hasClearShopGlass = false;
+    let hasFrostedGlass = false;
+    let isStaticBayHandle = false;
+
+    for (const m of mats) {
+      if (!m) continue;
+      if (m.map) m.map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+      const mn = (m.name || '').toLowerCase();
+      if (clearShopMatNames.has(mn)) {
+        hasClearShopGlass = true;
+        // Fix opaque grey glass -> crisp transparent architectural storefront glass!
+        m.transparent = true;
+        m.opacity = 0.16;
+        m.depthWrite = false;
+        m.roughness = 0.06;
+        m.metalness = 0.10;
+        m.side = THREE.DoubleSide;
+        if (m.color) m.color.setHex(0xc8ecff);
+        if ('transmission' in m) m.transmission = 0;
+        m.needsUpdate = true;
+        if (!glassMaterials.includes(m)) glassMaterials.push(m);
+      } else if (mn === 'v9_glass_frosted') {
+        hasFrostedGlass = true;
+        m.transparent = true;
+        m.opacity = 0.28;
+        m.depthWrite = false;
+        if (m.color) m.color.setHex(0xd8eef8);
+        m.needsUpdate = true;
+        if (!glassMaterials.includes(m)) glassMaterials.push(m);
+      } else if (mn === 'v10_chrome' && inShopBay) {
+        isStaticBayHandle = true;
+      } else if (mn.includes('glass') || mn.includes('window') || mn.includes('vitrin')) {
+        if (!glassMaterials.includes(m)) glassMaterials.push(m);
+      } else if (m.isMeshStandardMaterial) {
+        wetMaterials.push({ m, baseRough: m.roughness ?? 0.85 });
+      }
+    }
+
+    // Hide static chrome handle & cut static central door pane out of V10_Bay_* glass
+    if (inShopBay && isStaticBayHandle) {
+      o.visible = false;
+    }
+    if (inShopBay && hasClearShopGlass) {
+      cutCentralDoorPaneFromBayGlass(o.geometry);
+    }
+    if (hasClearShopGlass || hasFrostedGlass) {
+      o.userData.isClearGlass = true;
+      o.castShadow = false;
+    }
+
+    // Collision registration: exclude shop bays, glass, entrance doors & foliage from wallMeshes!
     const nm = (o.name || '').toLowerCase();
-    const skipCol = /tree|bush|grass|leaf|foliage|sign|trim|lamp|pole|bench|decal|flower|cloud/.test(nm);
-    if (!skipCol) {
+    const skipCol = /tree|bush|grass|leaf|foliage|sign|trim|lamp|pole|bench|decal|flower|cloud|glass|door/.test(nm);
+    const skipWall = skipCol || inShopBay || hasClearShopGlass || hasFrostedGlass || /^ent_/.test(nm);
+    if (!skipCol && !hasClearShopGlass && !hasFrostedGlass) {
       o.geometry.computeBoundingBox();
       if (o.geometry.boundingBox) {
         o.geometry.boundingBox.getSize(sz);
         if (Math.max(sz.x, sz.y, sz.z) > 1.2) {
           groundMeshes.push(o);
-          if (sz.y > 1.8) wallMeshes.push(o);
+          if (!skipWall && sz.y > 1.8) wallMeshes.push(o);
         }
-      }
-    }
-    const mats = Array.isArray(o.material) ? o.material : [o.material];
-    for (const m of mats) {
-      if (!m) continue;
-      if (m.map) m.map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-      const mn = (m.name || '').toLowerCase();
-      if (mn.includes('glass') || mn.includes('window') || mn.includes('vitrin')) {
-        glassMaterials.push(m);
-      } else if (m.isMeshStandardMaterial) {
-        wetMaterials.push({ m, baseRough: m.roughness ?? 0.85 });
       }
     }
   });
@@ -888,12 +1190,11 @@ async function loadAllAssets() {
 
   // 2. Character EXO-09 Vanguard
   charModel = charGltf.scene;
-  charModel.traverse((o) => {
-    if (o.isMesh) { o.frustumCulled = false; }
-  });
+  charClips = charGltf.animations || [];
+  charModel.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
   charGroup.add(charModel);
   charMixer = new THREE.AnimationMixer(charModel);
-  for (const clip of charGltf.animations) {
+  for (const clip of charClips) {
     charAnims[clip.name] = charMixer.clipAction(clip);
   }
   buildJetpackVFX(charModel);
@@ -904,8 +1205,8 @@ async function loadAllAssets() {
   setupCarNodes(carGltf.scene);
   carGroup.position.y = sampleGroundY(carGroup.position.x, carGroup.position.z, 2.0);
 
-  // 4. Interactive storefront doors
-  buildInteractiveDoors();
+  // 4. ALL 62 interactive storefront doors
+  buildInteractiveDoors(bayNodes);
 
   applyQuality();
   applyEnvironment();
@@ -987,6 +1288,8 @@ function updateParticles(dt, t) {
 }
 
 // ---------------------------------------------------------------- environment: time & weather
+
+// ---------------------------------------------------------------- environment & golden menu sun
 const WEATHER = {
   clear:  { cloud: 0.55, cloudDark: 0.0, sunMul: 1.0, hemiMul: 1.0, fogMul: 1.0, turbidity: 4, exposure: 0.62, wet: 0 },
   cloudy: { cloud: 1.0, cloudDark: 0.35, sunMul: 0.45, hemiMul: 1.15, fogMul: 0.8, turbidity: 8, exposure: 0.66, wet: 0 },
@@ -997,19 +1300,33 @@ const WEATHER = {
 };
 const sunDir = new THREE.Vector3();
 const moonDir = new THREE.Vector3();
+const menuCamLook = new THREE.Vector3(35, 16, 15);
 let lightning = 0, nextLightning = 4;
 const flashEl = $('flash');
 const tmpColor = new THREE.Color();
 
 function applyEnvironment() {
-  const w = WEATHER[state.weather];
-  const h = state.hour;
-  const dayT = (h - 6.0) / 14.5;
-  const elev = Math.sin(dayT * Math.PI) * 58 * (dayT < 0 || dayT > 1 ? 1.25 : 1);
-  const azim = 80 + dayT * 200;
-  const phi = THREE.MathUtils.degToRad(90 - elev);
-  const theta = THREE.MathUtils.degToRad(azim);
-  sunDir.setFromSphericalCoords(1, phi, theta);
+  const inMenu = (appScreen === 'menu');
+  const w = inMenu ? WEATHER.clear : WEATHER[state.weather];
+  let elev, azim;
+  if (inMenu) {
+    // Golden hour sun directly ahead of the panorama camera shining straight into the lens!
+    const toLookX = menuCamLook.x - camera.position.x;
+    const toLookZ = menuCamLook.z - camera.position.z;
+    const lookAzim = Math.atan2(toLookX, toLookZ) - 0.24; // right-center over rooftops, framing left menu
+    elev = 7.8;
+    const phi = THREE.MathUtils.degToRad(90 - elev);
+    sunDir.setFromSphericalCoords(1, phi, lookAzim);
+  } else {
+    const h = state.hour;
+    const dayT = (h - 6.0) / 14.5;
+    elev = Math.sin(dayT * Math.PI) * 58 * (dayT < 0 || dayT > 1 ? 1.25 : 1);
+    azim = 80 + dayT * 200;
+    const phi = THREE.MathUtils.degToRad(90 - elev);
+    const theta = THREE.MathUtils.degToRad(azim);
+    sunDir.setFromSphericalCoords(1, phi, theta);
+  }
+
   moonDir.copy(sunDir).multiplyScalar(-1); moonDir.y = Math.abs(moonDir.y) * 0.8 + 0.25; moonDir.normalize();
   skyU.sunPosition.value.copy(sunDir);
   skyDome.position.copy(camera.position);
@@ -1021,8 +1338,8 @@ function applyEnvironment() {
   const night = 1 - dayF;
 
   const sunUp = Math.max(0, Math.sin(THREE.MathUtils.degToRad(elev)));
-  sun.intensity = 3.2 * Math.pow(sunUp, 0.6) * w.sunMul;
-  tmpColor.setRGB(1.0, 0.95, 0.88).lerp(new THREE.Color(1.0, 0.55, 0.28), lowSun * dayF);
+  sun.intensity = (inMenu ? 3.5 : 3.2) * Math.pow(sunUp, 0.55) * w.sunMul;
+  tmpColor.setRGB(1.0, 0.95, 0.88).lerp(new THREE.Color(1.0, 0.58, 0.28), lowSun * dayF);
   sun.color.copy(tmpColor);
   sun.position.copy(camera.position).addScaledVector(sunDir, 300);
   sun.target.position.copy(camera.position);
@@ -1030,36 +1347,36 @@ function applyEnvironment() {
   moon.position.copy(camera.position).addScaledVector(moonDir, 300);
   moon.target.position.copy(camera.position);
 
-  hemi.intensity = (0.25 + 0.75 * dayF) * w.hemiMul + lightning * 1.5;
-  hemi.color.setRGB(0.8, 0.88, 1.0).lerp(new THREE.Color(0.25, 0.3, 0.5), night);
+  hemi.intensity = (0.28 + 0.72 * dayF) * w.hemiMul + lightning * 1.5;
+  hemi.color.setRGB(0.82, 0.89, 1.0).lerp(new THREE.Color(0.25, 0.3, 0.5), night);
   hemi.groundColor.setRGB(0.42, 0.42, 0.34).lerp(new THREE.Color(0.08, 0.09, 0.14), night);
 
   const du = skyDome.material.uniforms;
   du.topColor.value.setRGB(0.22, 0.52, 0.86)
-    .lerp(new THREE.Color(0.26, 0.34, 0.55), lowSun * dayF * 0.7)
+    .lerp(new THREE.Color(0.26, 0.34, 0.58), lowSun * dayF * 0.7)
     .lerp(new THREE.Color(0.42, 0.46, 0.52), w.cloudDark * 0.8 * dayF)
     .lerp(new THREE.Color(0.02, 0.04, 0.1), night);
   du.horizonColor.value.setRGB(0.76, 0.87, 0.97)
-    .lerp(new THREE.Color(0.98, 0.58, 0.34), lowSun * dayF * 0.85)
+    .lerp(new THREE.Color(1.0, 0.62, 0.34), lowSun * dayF * 0.88)
     .lerp(new THREE.Color(0.55, 0.58, 0.63), w.cloudDark * 0.75 * dayF)
     .lerp(new THREE.Color(0.06, 0.09, 0.18), night);
   du.bottomColor.value.copy(du.horizonColor.value).multiplyScalar(0.75);
   du.sunColor.value.copy(sun.color);
-  du.sunGlow.value = dayF * w.sunMul;
+  du.sunGlow.value = (inMenu ? 1.35 : 1.0) * dayF * w.sunMul;
 
   const fogCol = new THREE.Color().copy(du.horizonColor.value);
   scene.fog.color.copy(fogCol);
   const q = QUALITY[state.quality];
   scene.fog.near = Math.max(18, 220 * w.fogMul * q.fogMul);
   scene.fog.far = Math.max(140, 2400 * w.fogMul * q.fogMul);
-  renderer.toneMappingExposure = w.exposure * (0.85 + 0.15 * dayF);
+  renderer.toneMappingExposure = w.exposure * (0.85 + 0.15 * dayF) * (inMenu ? 1.1 : 1.0);
 
   stars.material.opacity = night * Math.max(0, 1 - w.cloudDark * 1.1) * 0.9;
   moonDisc.visible = night > 0.15 && w.cloudDark < 0.7;
   if (moonDisc.visible) moonDisc.position.copy(camera.position).addScaledVector(moonDir, 5500);
 
   const cloudCol = new THREE.Color(1, 1, 1)
-    .lerp(new THREE.Color(1.0, 0.62, 0.42), lowSun * dayF * 0.75)
+    .lerp(new THREE.Color(1.0, 0.64, 0.42), lowSun * dayF * 0.78)
     .lerp(new THREE.Color(0.32, 0.36, 0.44), w.cloudDark)
     .lerp(new THREE.Color(0.08, 0.11, 0.18), night);
   const maxClouds = q.clouds;
@@ -1073,7 +1390,6 @@ function applyEnvironment() {
     const e = wetMaterials[i];
     e.m.roughness = THREE.MathUtils.lerp(e.baseRough, Math.min(e.baseRough, 0.22), w.wet);
   }
-  // Boost headlight volumetric beams at dusk/night!
   const nightBeam = 0.08 + 0.18 * (night + lowSun * 0.4);
   for (const o of headlightObjects) {
     if (o.isMesh) o.material.opacity = nightBeam;
@@ -1081,33 +1397,467 @@ function applyEnvironment() {
   }
 }
 
-// ---------------------------------------------------------------- god rays (2D screen-space)
+// ---------------------------------------------------------------- volumetric god rays & lens flare
 const projVec = new THREE.Vector3();
-function drawRays() {
-  raysCtx.clearRect(0, 0, raysCanvas.width, raysCanvas.height);
+function drawRays(t) {
+  const cw = raysCanvas.width, ch = raysCanvas.height;
+  raysCtx.clearRect(0, 0, cw, ch);
   if (!state.rays) return;
-  const w = WEATHER[state.weather];
+  const inMenu = (appScreen === 'menu');
+  const w = inMenu ? WEATHER.clear : WEATHER[state.weather];
   if (sunDir.y < 0.01 || w.sunMul < 0.3) return;
   projVec.copy(camera.position).addScaledVector(sunDir, 1000).project(camera);
   if (projVec.z > 1) return;
-  const sx = (projVec.x * 0.5 + 0.5) * raysCanvas.width;
-  const sy = (-projVec.y * 0.5 + 0.5) * raysCanvas.height;
+  const sx = (projVec.x * 0.5 + 0.5) * cw;
+  const sy = (-projVec.y * 0.5 + 0.5) * ch;
   const edge = Math.max(Math.abs(projVec.x), Math.abs(projVec.y));
-  const vis = THREE.MathUtils.clamp(1.35 - edge * 0.55, 0, 1) * w.sunMul * THREE.MathUtils.smoothstep(sunDir.y, 0.01, 0.22);
+  const vis = THREE.MathUtils.clamp(1.45 - edge * 0.52, 0, 1) * w.sunMul * THREE.MathUtils.smoothstep(sunDir.y, 0.01, 0.18) * (inMenu ? 1.25 : 1.0);
   if (vis <= 0.01) return;
-  const R = Math.max(raysCanvas.width, raysCanvas.height) * 0.95;
-  const gr = raysCtx.createRadialGradient(sx, sy, 0, sx, sy, R);
+
+  const R = Math.max(cw, ch) * 1.05;
   const low = 1 - THREE.MathUtils.smoothstep(sunDir.y, 0.05, 0.45);
-  const r = 255, g = Math.round(235 - low * 65), b = Math.round(195 - low * 105);
-  gr.addColorStop(0, 'rgba(' + r + ',' + g + ',' + b + ',' + (0.42 * vis).toFixed(3) + ')');
-  gr.addColorStop(0.22, 'rgba(' + r + ',' + g + ',' + b + ',' + (0.16 * vis).toFixed(3) + ')');
-  gr.addColorStop(0.6, 'rgba(' + r + ',' + g + ',' + b + ',' + (0.04 * vis).toFixed(3) + ')');
-  gr.addColorStop(1, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+  const r = 255, g = Math.round(236 - low * 62), b = Math.round(196 - low * 104);
+
+  // 1. Warm atmospheric radial bloom
+  const gr = raysCtx.createRadialGradient(sx, sy, 0, sx, sy, R);
+  gr.addColorStop(0, `rgba(255,246,215,${(Math.min(0.88, (inMenu ? 0.78 : 0.52) * vis)).toFixed(3)})`);
+  gr.addColorStop(0.18, `rgba(${r},${g},${b},${(0.22 * vis).toFixed(3)})`);
+  gr.addColorStop(0.55, `rgba(${r},${g},${b},${(0.06 * vis).toFixed(3)})`);
+  gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
   raysCtx.fillStyle = gr;
-  raysCtx.fillRect(0, 0, raysCanvas.width, raysCanvas.height);
+  raysCtx.fillRect(0, 0, cw, ch);
+
+  // 2. Crepuscular volumetric sunbeam shafts
+  raysCtx.save();
+  raysCtx.translate(sx, sy);
+  const shaftCount = inMenu ? 16 : 10;
+  for (let i = 0; i < shaftCount; i++) {
+    const ang = (i / shaftCount) * Math.PI * 2 + Math.sin(t * 0.18 + i * 1.7) * 0.06;
+    const width = 0.035 + 0.025 * Math.sin(i * 2.3 + t * 0.4);
+    const len = R * (0.65 + 0.35 * Math.sin(i * 3.1 + 1.2));
+    const alpha = (inMenu ? 0.22 : 0.085) * vis * (0.65 + 0.35 * Math.sin(t * 0.7 + i * 1.9));
+    const sg = raysCtx.createLinearGradient(0, 0, Math.cos(ang) * len, Math.sin(ang) * len);
+    sg.addColorStop(0, `rgba(255,244,210,${alpha.toFixed(3)})`);
+    sg.addColorStop(0.45, `rgba(${r},${g},${b},${(alpha * 0.42).toFixed(3)})`);
+    sg.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    raysCtx.fillStyle = sg;
+    raysCtx.beginPath();
+    raysCtx.moveTo(0, 0);
+    raysCtx.lineTo(Math.cos(ang - width) * len, Math.sin(ang - width) * len);
+    raysCtx.lineTo(Math.cos(ang + width) * len, Math.sin(ang + width) * len);
+    raysCtx.closePath();
+    raysCtx.fill();
+  }
+  raysCtx.restore();
+
+  // 3. Soft anamorphic horizontal streak + warm bokeh lens flare discs
+  const streakW = cw * 0.42, streakH = Math.max(4, ch * 0.018);
+  const stg = raysCtx.createLinearGradient(sx - streakW, sy, sx + streakW, sy);
+  stg.addColorStop(0, 'rgba(255,220,160,0)');
+  stg.addColorStop(0.5, `rgba(255,240,205,${(0.28 * vis).toFixed(3)})`);
+  stg.addColorStop(1, 'rgba(255,220,160,0)');
+  raysCtx.fillStyle = stg;
+  raysCtx.fillRect(sx - streakW, sy - streakH * 0.5, streakW * 2, streakH);
+
+  const cx = cw * 0.5, cy = ch * 0.5;
+  const dx = cx - sx, dy = cy - sy;
+  const flares = [
+    { p: 0.35, rad: 0.028, a: 0.14, col: '255,220,140' },
+    { p: 0.72, rad: 0.052, a: 0.10, col: '255,190,120' },
+    { p: 1.25, rad: 0.036, a: 0.09, col: '150,225,255' },
+    { p: 1.65, rad: 0.068, a: 0.07, col: '255,200,150' },
+  ];
+  for (const f of flares) {
+    const fx = sx + dx * f.p, fy = sy + dy * f.p;
+    const fr = Math.min(cw, ch) * f.rad;
+    const fg = raysCtx.createRadialGradient(fx, fy, 0, fx, fy, fr);
+    fg.addColorStop(0, `rgba(${f.col},${(f.a * vis).toFixed(3)})`);
+    fg.addColorStop(0.7, `rgba(${f.col},${(f.a * 0.35 * vis).toFixed(3)})`);
+    fg.addColorStop(1, `rgba(${f.col},0)`);
+    raysCtx.fillStyle = fg;
+    raysCtx.beginPath();
+    raysCtx.arc(fx, fy, fr, 0, Math.PI * 2);
+    raysCtx.fill();
+  }
 }
 
-// ---------------------------------------------------------------- mode & UI helpers
+// ---------------------------------------------------------------- CROSSPLAY COOP (WebRTC / PeerJS)
+const coop = {
+  active: false,
+  isHost: false,
+  roomCode: '',
+  myId: '',
+  nick: localStorage.getItem('suponevo_nick') || ('Игрок_' + Math.floor(1000 + Math.random() * 9000)),
+  peer: null,
+  conns: new Map(), // peerId -> DataConnection
+  remotes: new Map(), // peerId -> { group, mixer, anims, activeAnim, jetCones, targetPos, targetYaw, nick, mode, jet }
+  sendTimer: 0,
+  carDriver: null, // peerId or 'local' or null
+};
+$('coopNick').value = coop.nick;
+
+function setCoopStatus(msg, isErr = false) {
+  const el = $('coopStatus');
+  el.textContent = msg;
+  el.classList.toggle('err', isErr);
+}
+
+function updateCoopBadge() {
+  const b = $('coopBadge');
+  if (!coop.active) { b.classList.remove('show'); return; }
+  const count = 1 + coop.remotes.size;
+  b.textContent = '🟢 SUP-' + coop.roomCode + ' · 👥 ' + count;
+  b.classList.add('show');
+}
+
+function makeNameTagSprite(text) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 56;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(8,16,32,0.78)';
+  g.beginPath(); g.roundRect(6, 8, 244, 40, 14); g.fill();
+  g.strokeStyle = 'rgba(90,225,255,0.7)'; g.lineWidth = 2; g.stroke();
+  g.fillStyle = '#eef8ff'; g.font = 'bold 22px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text.slice(0, 18), 128, 29);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+  sp.scale.set(1.5, 0.34, 1);
+  sp.position.set(0, 2.22, 0);
+  return sp;
+}
+
+function spawnRemotePlayer(id, nick) {
+  if (coop.remotes.has(id) || !charModel) return coop.remotes.get(id);
+  const group = new THREE.Group();
+  const clone = SkeletonUtils.clone(charModel);
+  clone.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+  group.add(clone);
+  const mixer = new THREE.AnimationMixer(clone);
+  const anims = {};
+  for (const clip of charClips) anims[clip.name] = mixer.clipAction(clip);
+  if (anims.Idle_Breathe) anims.Idle_Breathe.play();
+  const tag = makeNameTagSprite(nick || 'Игрок');
+  group.add(tag);
+
+  // Lightweight jetpack glow cones for remote player
+  const jMat = new THREE.MeshBasicMaterial({ color: 0x45e8ff, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false });
+  const jGeo = new THREE.ConeGeometry(0.06, 0.65, 8); jGeo.translate(0, -0.32, 0);
+  const jL = new THREE.Mesh(jGeo, jMat); jL.position.set(-0.12, 1.15, -0.22); jL.visible = false;
+  const jR = new THREE.Mesh(jGeo, jMat); jR.position.set(0.12, 1.15, -0.22); jR.visible = false;
+  group.add(jL, jR);
+
+  scene.add(group);
+  const rec = {
+    id, nick: nick || 'Игрок', group, mixer, anims, activeAnim: 'Idle_Breathe',
+    jetCones: [jL, jR], targetPos: new THREE.Vector3(1.4, 0, 2.0), targetYaw: 0, mode: 'foot', jet: false
+  };
+  coop.remotes.set(id, rec);
+  updateCoopBadge();
+  showPlace('👥 Подключился: ' + rec.nick);
+  return rec;
+}
+
+function removeRemotePlayer(id) {
+  const rec = coop.remotes.get(id);
+  if (!rec) return;
+  scene.remove(rec.group);
+  coop.remotes.delete(id);
+  if (coop.carDriver === id) coop.carDriver = null;
+  updateCoopBadge();
+  showPlace('👋 Отключился: ' + rec.nick);
+}
+
+function playRemoteAnim(rec, name) {
+  if (!name || rec.activeAnim === name || !rec.anims[name]) return;
+  const prev = rec.anims[rec.activeAnim];
+  const next = rec.anims[name];
+  next.reset().play();
+  if (prev) prev.crossFadeTo(next, 0.18, true);
+  rec.activeAnim = name;
+}
+
+function broadcastPacket(pkt, excludeId = null) {
+  for (const [pid, conn] of coop.conns) {
+    if (pid === excludeId || !conn.open) continue;
+    try { conn.send(pkt); } catch (_) {}
+  }
+}
+
+function coopSendDoor(idx, isOpen) {
+  if (!coop.active) return;
+  broadcastPacket({ t: 'd', i: idx, o: isOpen });
+}
+
+function handleCoopPacket(fromId, pkt) {
+  if (!pkt || typeof pkt !== 'object') return;
+  if (pkt.t === 'p') {
+    const pid = pkt.id || fromId;
+    if (pid === coop.myId) return;
+    const rec = coop.remotes.get(pid) || spawnRemotePlayer(pid, pkt.nick);
+    if (rec) {
+      rec.targetPos.set(pkt.x, pkt.y, pkt.z);
+      rec.targetYaw = pkt.ry || 0;
+      rec.mode = pkt.mode || 'foot';
+      rec.jet = !!pkt.jet;
+      playRemoteAnim(rec, pkt.anim);
+    }
+    if (coop.isHost) broadcastPacket(pkt, fromId);
+  } else if (pkt.t === 'd') {
+    setDoorState(pkt.i, pkt.o, false);
+    if (coop.isHost) broadcastPacket(pkt, fromId);
+  } else if (pkt.t === 'c') {
+    if (state.mode !== 'car') {
+      carGroup.position.lerp(new THREE.Vector3(pkt.x, pkt.y, pkt.z), 0.45);
+      carPhys.heading = lerpAngle(carPhys.heading, pkt.h, 0.45);
+      carGroup.rotation.y = carPhys.heading;
+      carPhys.speed = pkt.spd || 0;
+      carPhys.steer = pkt.str || 0;
+      carPhys.wheelSpin = pkt.wsp || 0;
+      carPhys.doorTarget = pkt.dr || 0;
+      if (typeof pkt.hl === 'boolean' && pkt.hl !== state.headlights) {
+        state.headlights = pkt.hl; applyHeadlights();
+      }
+      coop.carDriver = pkt.drv || null;
+    }
+    if (coop.isHost) broadcastPacket(pkt, fromId);
+  } else if (pkt.t === 'bye') {
+    removeRemotePlayer(pkt.id || fromId);
+    if (coop.isHost) broadcastPacket(pkt, fromId);
+  }
+}
+
+function attachCoopConn(conn) {
+  conn.on('open', () => {
+    coop.conns.set(conn.peer, conn);
+    updateCoopBadge();
+    if (coop.isHost) {
+      // Send currently open doors to newcomer
+      for (const d of doors) {
+        if (d.open) try { conn.send({ t: 'd', i: d.idx, o: true }); } catch (_) {}
+      }
+    }
+  });
+  conn.on('data', (data) => handleCoopPacket(conn.peer, data));
+  conn.on('close', () => {
+    coop.conns.delete(conn.peer);
+    removeRemotePlayer(conn.peer);
+    if (coop.isHost) broadcastPacket({ t: 'bye', id: conn.peer });
+  });
+  conn.on('error', () => {
+    coop.conns.delete(conn.peer);
+    removeRemotePlayer(conn.peer);
+  });
+}
+
+function disconnectCoop() {
+  if (coop.active) {
+    broadcastPacket({ t: 'bye', id: coop.myId });
+  }
+  for (const conn of coop.conns.values()) { try { conn.close(); } catch (_) {} }
+  coop.conns.clear();
+  for (const id of [...coop.remotes.keys()]) removeRemotePlayer(id);
+  if (coop.peer) { try { coop.peer.destroy(); } catch (_) {} coop.peer = null; }
+  coop.active = false; coop.isHost = false; coop.roomCode = '';
+  updateCoopBadge();
+}
+
+function getInviteUrl() {
+  return location.origin + location.pathname + '?room=' + coop.roomCode;
+}
+
+function startCoopHost() {
+  if (typeof window.Peer === 'undefined') {
+    setCoopStatus('PeerJS ещё загружается или нет доступа к сети. Попробуйте через секунду.', true);
+    return;
+  }
+  coop.nick = ($('coopNick').value.trim() || coop.nick).slice(0, 18);
+  localStorage.setItem('suponevo_nick', coop.nick);
+  disconnectCoop();
+  const code = String(Math.floor(1000 + Math.random() * 9000));
+  const peerId = 'suponevo3d-' + code;
+  setCoopStatus('Создание комнаты SUP-' + code + '…');
+  try {
+    const peer = new window.Peer(peerId);
+    coop.peer = peer;
+    peer.on('open', (id) => {
+      coop.active = true; coop.isHost = true; coop.roomCode = code; coop.myId = id;
+      $('coopCodeShow').textContent = 'SUP-' + code;
+      $('coopRoomBox').classList.add('show');
+      setCoopStatus('Комната готова! Отправьте код SUP-' + code + ' или ссылку другу.');
+      updateCoopBadge();
+    });
+    peer.on('connection', (conn) => attachCoopConn(conn));
+    peer.on('error', (err) => {
+      setCoopStatus('Не удалось создать комнату: ' + (err.type || err.message), true);
+    });
+  } catch (e) {
+    setCoopStatus('Ошибка WebRTC: ' + e.message, true);
+  }
+}
+
+function startCoopJoin(rawCode) {
+  if (typeof window.Peer === 'undefined') {
+    setCoopStatus('PeerJS недоступен (проверьте интернет).', true);
+    return;
+  }
+  const code = (rawCode || $('coopJoinInput').value || '').toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/^SUP/, '');
+  if (!code || code.length < 3) {
+    setCoopStatus('Введите 4-значный код комнаты (например 4829).', true);
+    return;
+  }
+  coop.nick = ($('coopNick').value.trim() || coop.nick).slice(0, 18);
+  localStorage.setItem('suponevo_nick', coop.nick);
+  disconnectCoop();
+  setCoopStatus('Подключение к комнате SUP-' + code + '…');
+  try {
+    const peer = new window.Peer();
+    coop.peer = peer;
+    peer.on('open', (id) => {
+      coop.myId = id;
+      const conn = peer.connect('suponevo3d-' + code, { reliable: false });
+      attachCoopConn(conn);
+      conn.on('open', () => {
+        coop.active = true; coop.isHost = false; coop.roomCode = code;
+        updateCoopBadge();
+        $('coopModal').classList.remove('open');
+        enterGame();
+        showPlace('🟢 Вы в комнате SUP-' + code);
+      });
+      setTimeout(() => {
+        if (!coop.active) setCoopStatus('Хост SUP-' + code + ' не отвечает. Проверьте код комнаты.', true);
+      }, 7000);
+    });
+    peer.on('error', (err) => {
+      setCoopStatus('Ошибка подключения: ' + (err.type || err.message), true);
+    });
+  } catch (e) {
+    setCoopStatus('Ошибка WebRTC: ' + e.message, true);
+  }
+}
+
+function updateCoop(dt) {
+  if (!coop.active) return;
+  // Interpolate remote players
+  for (const rec of coop.remotes.values()) {
+    rec.mixer.update(dt);
+    rec.group.position.lerp(rec.targetPos, Math.min(1, dt * 12));
+    rec.group.rotation.y = lerpAngle(rec.group.rotation.y, rec.targetYaw, Math.min(1, dt * 12));
+    rec.group.visible = (rec.mode !== 'car');
+    for (const jc of rec.jetCones) jc.visible = rec.jet && rec.group.visible;
+  }
+  // 20 Hz state broadcast
+  coop.sendTimer += dt;
+  if (coop.sendTimer >= 0.05) {
+    coop.sendTimer = 0;
+    broadcastPacket({
+      t: 'p', id: coop.myId, nick: coop.nick,
+      x: +charGroup.position.x.toFixed(2), y: +charGroup.position.y.toFixed(2), z: +charGroup.position.z.toFixed(2),
+      ry: +charGroup.rotation.y.toFixed(3), anim: activeAnimName || 'Idle_Breathe',
+      jet: charJetpack, mode: state.mode
+    });
+    if (state.mode === 'car' || (coop.isHost && !coop.carDriver)) {
+      broadcastPacket({
+        t: 'c', x: +carGroup.position.x.toFixed(2), y: +carGroup.position.y.toFixed(2), z: +carGroup.position.z.toFixed(2),
+        h: +carPhys.heading.toFixed(3), spd: +carPhys.speed.toFixed(2), str: +carPhys.steer.toFixed(3),
+        wsp: +carPhys.wheelSpin.toFixed(2), dr: +carPhys.doorTarget.toFixed(2), hl: state.headlights,
+        drv: state.mode === 'car' ? coop.myId : null
+      });
+    }
+  }
+}
+
+// ---------------------------------------------------------------- mode, screens & Pointer Lock
+function requestLock() {
+  if (IS_TOUCH || document.body.classList.contains('touch')) return;
+  if (document.pointerLockElement === canvas) return;
+  try {
+    const p = canvas.requestPointerLock && canvas.requestPointerLock();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch (_) {}
+}
+function releaseLock() {
+  if (document.pointerLockElement) {
+    suppressLockPause = true;
+    try { document.exitPointerLock(); } catch (_) {}
+    setTimeout(() => { suppressLockPause = false; }, 120);
+  }
+}
+
+function enterGame() {
+  appScreen = 'playing';
+  settingsFromMenu = false;
+  document.body.classList.remove('in-menu');
+  $('mainMenu').classList.add('hidden');
+  $('pauseOverlay').classList.remove('open');
+  $('coopModal').classList.remove('open');
+  applyEnvironment();
+  requestLock();
+  showPlace('📍 ' + PLACES[placeIdx].name);
+  $('hint').style.opacity = '.92';
+  setTimeout(() => { if (appScreen === 'playing') $('hint').style.opacity = '0'; }, 9000);
+}
+
+function openPause(fromMenu = false) {
+  settingsFromMenu = fromMenu;
+  appScreen = fromMenu ? 'menu' : 'paused';
+  releaseLock();
+  $('pauseTitle').textContent = fromMenu ? '⚙ НАСТРОЙКИ' : '⏸ ПАУЗА';
+  $('pResume').textContent = fromMenu ? '← Назад в меню' : '▶ Продолжить';
+  $('pToMenu').style.display = fromMenu ? 'none' : '';
+  $('pCoopBtn').style.display = fromMenu ? 'none' : '';
+  $('pauseOverlay').classList.add('open');
+}
+
+function resumeGame() {
+  $('pauseOverlay').classList.remove('open');
+  if (settingsFromMenu) {
+    settingsFromMenu = false;
+    appScreen = 'menu';
+    return;
+  }
+  appScreen = 'playing';
+  requestLock();
+}
+
+function returnToMainMenu() {
+  if (state.mode === 'car') exitCarInstant();
+  releaseLock();
+  appScreen = 'menu';
+  settingsFromMenu = false;
+  $('pauseOverlay').classList.remove('open');
+  document.body.classList.add('in-menu');
+  $('mainMenu').classList.remove('hidden');
+  applyEnvironment();
+}
+
+let wasPointerLocked = false;
+document.addEventListener('pointerlockchange', () => {
+  const locked = (document.pointerLockElement === canvas);
+  document.body.classList.toggle('locked', locked);
+  if (wasPointerLocked && !locked && appScreen === 'playing' && !IS_TOUCH && !suppressLockPause) {
+    openPause(false);
+  }
+  wasPointerLocked = locked;
+});
+
+async function toggleFullscreenLandscape() {
+  try {
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+      const el = document.documentElement;
+      if (el.requestFullscreen) await el.requestFullscreen();
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      if (screen.orientation && screen.orientation.lock) {
+        try { await screen.orientation.lock('landscape'); } catch (_) {}
+      }
+      showPlace('⛶ Полноэкранный режим');
+    } else {
+      if (document.exitFullscreen) await document.exitFullscreen();
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+    }
+  } catch (_) {
+    showPlace('📱 Поверните телефон горизонтально для полного экрана');
+  }
+}
+
 function setMode(m) {
   state.mode = m;
   document.body.classList.toggle('driving', m === 'car');
@@ -1115,11 +1865,11 @@ function setMode(m) {
   $('tCam').classList.toggle('on', m === 'free');
   $('pCamToggle').textContent = m === 'free' ? '🚶 3-е лицо' : '📷 Свободн. камера';
   if (m === 'foot') {
-    $('hint').textContent = 'WASD — ходьба · Space — прыжок · Shift — бег · F — джетпак · C — присед · E — дверь/машина · G — эмоции · V — камера · J — погода';
+    $('hint').textContent = 'Мышь — обзор · WASD — ходьба · Space — прыжок · Shift — бег · F — джетпак · E — дверь/машина · J / Esc — Пауза';
   } else if (m === 'car') {
-    $('hint').textContent = 'W/S — газ/тормоз · A/D — руль · Space — дрифт · L — фары · E — выйти из машины · J — погода';
+    $('hint').textContent = 'Мышь — обзор · W/S — газ/тормоз · A/D — руль · Space — дрифт · L — фары · E — выйти · J / Esc — Пауза';
   } else {
-    $('hint').textContent = 'Свободная камера: WASD — полёт · E/Q — вверх/вниз · Shift — ускорение · V — вернуться к персонажу · J — погода';
+    $('hint').textContent = 'Свободная камера: Мышь — обзор · WASD — полёт · E/Q — вверх/вниз · V — к персонажу · J / Esc — Пауза';
   }
 }
 
@@ -1135,8 +1885,7 @@ function toggleJetpack() {
   if (state.mode !== 'foot' || charActionState !== 'normal') return;
   charJetpack = !charJetpack;
   if (charJetpack) {
-    charCrouch = false;
-    charEmoteTimer = 0;
+    charCrouch = false; charEmoteTimer = 0;
     if (charOnGround) charVel.y = 4.5;
     charOnGround = false;
     showPlace('🚀 Джетпак: ВКЛ');
@@ -1147,24 +1896,22 @@ function toggleJetpack() {
 }
 
 function summonCarNearPlayer() {
-  if (state.mode === 'car') return;
-  const fwdX = Math.sin(charGroup.rotation.y);
-  const fwdZ = Math.cos(charGroup.rotation.y);
-  const sideX = Math.cos(charGroup.rotation.y);
-  const sideZ = -Math.sin(charGroup.rotation.y);
-  const tx = charGroup.position.x + fwdX * 4.5 + sideX * 1.8;
-  const tz = charGroup.position.z + fwdZ * 4.5 + sideZ * 1.8;
-  const ty = sampleGroundY(tx, tz, charGroup.position.y + 1.5);
-  carGroup.position.set(tx, ty, tz);
-  carPhys.heading = charGroup.rotation.y;
+  if (state.mode === 'car') exitCarInstant();
+  const base = state.mode === 'free' ? camera.position : charGroup.position;
+  const ang = state.mode === 'free' ? state.yaw : charGroup.rotation.y;
+  const sx = base.x + Math.sin(ang) * 4.8;
+  const sz = base.z + Math.cos(ang) * 4.8;
+  const sy = sampleGroundY(sx, sz, base.y + 3.0);
+  carGroup.position.set(sx, sy, sz);
+  carPhys.speed = 0; carPhys.latVel = 0; carPhys.steer = 0;
+  carPhys.heading = ang + Math.PI * 0.5;
   carGroup.rotation.y = carPhys.heading;
-  carPhys.speed = 0; carPhys.latVel = 0;
   showPlace('🚗 Vanguard GT-X доставлен рядом');
 }
 
 // ---------------------------------------------------------------- Door & Car Interaction Sequences
 let activeSeq = null;
-let nearTarget = null; // { kind: 'door', door } | { kind: 'car' }
+let nearTarget = null;
 
 function startDoorSequence(door) {
   if (charActionState !== 'normal' || state.mode !== 'foot') return;
@@ -1175,13 +1922,7 @@ function startDoorSequence(door) {
   const dz = door.root.position.z - charGroup.position.z;
   const targetYaw = Math.atan2(dx, dz);
   playCharAnim('Open_Door', { loop: THREE.LoopOnce, fade: 0.14, clamp: false, force: true });
-  activeSeq = {
-    kind: 'door',
-    door,
-    t: 0,
-    triggered: false,
-    targetYaw,
-  };
+  activeSeq = { kind: 'door', door, t: 0, triggered: false, targetYaw };
 }
 
 function startEnterCarSequence() {
@@ -1189,36 +1930,22 @@ function startEnterCarSequence() {
   charJetpack = false; charCrouch = false; charEmoteTimer = 0;
   updateJetpackUI();
   charActionState = 'enter_car';
-  carPhys.doorTarget = -1.08; // -62 deg swings Door_FL outward (+X)
+  carPhys.doorTarget = -1.08;
   const startPos = charGroup.position.clone();
-  const standLocal = new THREE.Vector3(1.48, 0, -0.35);
-  const standWorld = carGroup.localToWorld(standLocal.clone());
+  const standWorld = carGroup.localToWorld(new THREE.Vector3(1.48, 0, -0.35));
   standWorld.y = sampleGroundY(standWorld.x, standWorld.z, carGroup.position.y + 1.0);
   const seatWorld = carGroup.localToWorld(new THREE.Vector3(0.37, -0.09, -0.38));
-  activeSeq = {
-    kind: 'enter_car',
-    t: 0,
-    phase: 0,
-    startPos,
-    standWorld,
-    seatWorld,
-  };
+  activeSeq = { kind: 'enter_car', t: 0, phase: 0, startPos, standWorld, seatWorld };
 }
 
 function startExitCarSequence() {
   if (state.mode !== 'car' || charActionState !== 'in_car') return;
   charActionState = 'exit_car';
-  activeSeq = {
-    kind: 'exit_car',
-    t: 0,
-    phase: 0,
-  };
+  activeSeq = { kind: 'exit_car', t: 0, phase: 0 };
 }
 
 function exitCarInstant() {
-  if (charModel && charGroup.parent !== scene) {
-    scene.add(charGroup);
-  }
+  if (charModel && charGroup.parent !== scene) scene.add(charGroup);
   const outPos = carGroup.localToWorld(new THREE.Vector3(1.6, 0, -0.35));
   outPos.y = sampleGroundY(outPos.x, outPos.z, carGroup.position.y + 1.0);
   charGroup.position.copy(outPos);
@@ -1234,15 +1961,13 @@ function updateActiveSequence(dt) {
 
   if (activeSeq.kind === 'door') {
     charGroup.rotation.y = lerpAngle(charGroup.rotation.y, activeSeq.targetYaw, Math.min(1, dt * 12));
-    if (!activeSeq.triggered && activeSeq.t >= 0.30) {
+    if (!activeSeq.triggered && activeSeq.t >= 0.28) {
       activeSeq.triggered = true;
       const d = activeSeq.door;
-      d.open = !d.open;
-      d.targetAngle = d.open ? 1.66 : 0; // 95 deg
-      d.ledMat.color.setHex(d.open ? 0x4dff9e : 0x38d9ff);
+      setDoorState(d.idx, !d.open, true);
       showPlace((d.open ? '🚪 Открыто: ' : '🚪 Закрыто: ') + d.name);
     }
-    if (activeSeq.t >= 1.05) {
+    if (activeSeq.t >= 1.0) {
       charActionState = 'normal';
       activeSeq = null;
       playCharAnim('Idle_Breathe', { fade: 0.2 });
@@ -1258,8 +1983,7 @@ function updateActiveSequence(dt) {
       charGroup.rotation.y = lerpAngle(charGroup.rotation.y, faceSeat, Math.min(1, dt * 14));
       playCharAnim('Walk', { fade: 0.12 });
       if (u >= 1) {
-        activeSeq.phase = 1;
-        activeSeq.t = 0;
+        activeSeq.phase = 1; activeSeq.t = 0;
         playCharAnim('Enter_Car', { loop: THREE.LoopOnce, fade: 0.12, clamp: true, force: true });
       }
     } else if (activeSeq.phase === 1) {
@@ -1268,17 +1992,16 @@ function updateActiveSequence(dt) {
       charGroup.position.lerpVectors(activeSeq.standWorld, activeSeq.seatWorld, smooth);
       charGroup.rotation.y = lerpAngle(charGroup.rotation.y, carPhys.heading, Math.min(1, dt * 8));
       if (u >= 1) {
-        // Attach character neatly inside Driver Seat
-        if (carBody) {
-          carBody.add(charGroup);
-          charGroup.position.set(0.37, -0.09, -0.38);
-          charGroup.rotation.set(0, 0, 0);
-        }
-        playCharAnim('Drive_Car', { loop: THREE.LoopRepeat, fade: 0.18, force: true });
+        carGroup.add(charGroup);
+        charGroup.position.set(0.37, -0.09, -0.38);
+        charGroup.rotation.set(0, 0, 0);
         carPhys.doorTarget = 0;
+        playCharAnim('Drive_Car', { fade: 0.15, force: true });
         charActionState = 'in_car';
         activeSeq = null;
         setMode('car');
+        state.yaw = carPhys.heading + Math.PI;
+        state.pitch = -0.17;
         showPlace('🚗 Vanguard GT-X — за рулём');
       }
     }
@@ -1287,19 +2010,16 @@ function updateActiveSequence(dt) {
 
   if (activeSeq.kind === 'exit_car') {
     if (activeSeq.phase === 0) {
-      // Brake smoothly to stop
       carPhys.speed = THREE.MathUtils.lerp(carPhys.speed, 0, Math.min(1, dt * 9));
       carPhys.latVel = THREE.MathUtils.lerp(carPhys.latVel, 0, Math.min(1, dt * 9));
       carPhys.braking = true;
       if (Math.abs(carPhys.speed) < 0.6 || activeSeq.t > 0.65) {
         carPhys.speed = 0; carPhys.latVel = 0; carPhys.braking = false;
         carPhys.doorTarget = -1.08;
-        activeSeq.phase = 1;
-        activeSeq.t = 0;
+        activeSeq.phase = 1; activeSeq.t = 0;
       }
     } else if (activeSeq.phase === 1) {
       if (activeSeq.t >= 0.35) {
-        // Detach to world beside open door
         const outPos = carGroup.localToWorld(new THREE.Vector3(1.58, 0, -0.35));
         outPos.y = sampleGroundY(outPos.x, outPos.z, carGroup.position.y + 1.0);
         scene.add(charGroup);
@@ -1307,8 +2027,7 @@ function updateActiveSequence(dt) {
         charGroup.rotation.set(0, carPhys.heading + Math.PI * 0.5, 0);
         playCharAnim('Exit_Car', { loop: THREE.LoopOnce, fade: 0.12, force: true });
         setMode('foot');
-        activeSeq.phase = 2;
-        activeSeq.t = 0;
+        activeSeq.phase = 2; activeSeq.t = 0;
       }
     } else if (activeSeq.phase === 2) {
       if (activeSeq.t >= 0.75) {
@@ -1322,27 +2041,35 @@ function updateActiveSequence(dt) {
 }
 
 function triggerContextAction() {
-  if (state.mode === 'car') {
-    startExitCarSequence();
-    return;
-  }
+  if (state.mode === 'car') { startExitCarSequence(); return; }
   if (state.mode !== 'foot' || charActionState !== 'normal' || !nearTarget) return;
   if (nearTarget.kind === 'car') startEnterCarSequence();
   else if (nearTarget.kind === 'door') startDoorSequence(nearTarget.door);
 }
 
-// ---------------------------------------------------------------- controls: keyboard, mouse, touch
+// ---------------------------------------------------------------- controls: keyboard, Pointer Lock mouse, multi-touch
 const keys = {};
 const tBtns = { up: false, down: false, boost: false, left: false, right: false, gas: false, brake: false, drift: false };
 
+function isTyping() {
+  const el = document.activeElement;
+  return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
+}
+
 window.addEventListener('keydown', (e) => {
+  if (isTyping()) return;
+  if (e.code === 'KeyJ' || e.code === 'Escape') {
+    if ($('coopModal').classList.contains('open')) { $('coopModal').classList.remove('open'); return; }
+    if (appScreen === 'playing') { openPause(false); return; }
+    if (appScreen === 'paused' || $('pauseOverlay').classList.contains('open')) { resumeGame(); return; }
+    return;
+  }
+  if (appScreen !== 'playing') return;
   keys[e.code] = true;
-  if (e.code === 'KeyJ') togglePanel();
-  else if (e.code === 'KeyM') toggleTouchUI();
+  if (e.code === 'KeyM') toggleTouchUI();
   else if (e.code === 'KeyF') toggleJetpack();
   else if (e.code === 'KeyC' && state.mode === 'foot' && !charJetpack && charActionState === 'normal') {
-    charCrouch = !charCrouch;
-    updateJetpackUI();
+    charCrouch = !charCrouch; updateJetpackUI();
   } else if (e.code === 'KeyE') {
     if (state.mode === 'car' || (state.mode === 'foot' && nearTarget)) triggerContextAction();
   } else if (e.code === 'KeyG' && state.mode === 'foot' && !charJetpack && charActionState === 'normal') {
@@ -1365,10 +2092,7 @@ window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
 function doJump() {
   if (charOnGround && !charJetpack && charActionState === 'normal') {
-    charCrouch = false;
-    charEmoteTimer = 0;
-    charVel.y = 7.4;
-    charOnGround = false;
+    charCrouch = false; charEmoteTimer = 0; charVel.y = 7.4; charOnGround = false;
     playCharAnim('Jump', { loop: THREE.LoopOnce, fade: 0.1, force: true });
     updateJetpackUI();
   }
@@ -1376,40 +2100,48 @@ function doJump() {
 
 function triggerEmote() {
   if (state.mode !== 'foot' || charJetpack || charActionState !== 'normal') return;
-  const nm = EMOTES[emoteIdx % EMOTES.length];
-  emoteIdx++;
-  charCrouch = false;
-  charEmoteTimer = 2.6;
+  const nm = EMOTES[emoteIdx % EMOTES.length]; emoteIdx++;
+  charCrouch = false; charEmoteTimer = 2.6;
   playCharAnim(nm, { loop: THREE.LoopOnce, fade: 0.16, clamp: true, force: true });
   showPlace('✋ ' + nm.replace('_', ' '));
 }
 
-// mouse look
-let dragging = false, lx = 0, ly = 0, userCamTimer = 0;
-canvas.addEventListener('pointerdown', (e) => {
-  if (e.pointerType === 'touch') return;
-  dragging = true; lx = e.clientX; ly = e.clientY;
-  canvas.setPointerCapture(e.pointerId);
+// Mouse look WITHOUT RMB (Pointer Lock!) + gentle fallback if lock unavailable
+let userCamTimer = 0, fallbackDrag = false, lx = 0, ly = 0;
+canvas.addEventListener('mousedown', (e) => {
+  if (appScreen !== 'playing' || IS_TOUCH || document.body.classList.contains('touch')) return;
+  if (document.pointerLockElement !== canvas) {
+    requestLock();
+    fallbackDrag = true; lx = e.clientX; ly = e.clientY;
+  }
 });
-canvas.addEventListener('pointermove', (e) => {
-  if (!dragging || e.pointerType === 'touch') return;
-  state.yaw -= (e.clientX - lx) * 0.0045;
-  state.pitch = THREE.MathUtils.clamp(state.pitch - (e.clientY - ly) * 0.0045, -1.25, 1.25);
-  lx = e.clientX; ly = e.clientY;
-  userCamTimer = 2.2;
+document.addEventListener('mousemove', (e) => {
+  if (appScreen !== 'playing') return;
+  if (document.pointerLockElement === canvas) {
+    const sens = 0.0022 * state.mouseSens;
+    state.yaw -= (e.movementX || 0) * sens;
+    state.pitch = THREE.MathUtils.clamp(state.pitch - (e.movementY || 0) * sens, -1.25, 1.25);
+    userCamTimer = 2.2;
+  } else if (fallbackDrag) {
+    const sens = 0.004 * state.mouseSens;
+    state.yaw -= (e.clientX - lx) * sens;
+    state.pitch = THREE.MathUtils.clamp(state.pitch - (e.clientY - ly) * sens, -1.25, 1.25);
+    lx = e.clientX; ly = e.clientY;
+    userCamTimer = 2.2;
+  }
 });
-canvas.addEventListener('pointerup', () => { dragging = false; });
+window.addEventListener('mouseup', () => { fallbackDrag = false; });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-// multi-touch: left half joystick (on foot/free), right half look
+// Multi-touch: left joystick, right swipe look
 const joyEl = $('joy'), knobEl = joyEl.querySelector('.knob');
 let joyId = null, joyCx = 0, joyCy = 0, joyX = 0, joyY = 0;
 let lookId = null, lookLx = 0, lookLy = 0;
 
 canvas.addEventListener('touchstart', (e) => {
-  if (!document.body.classList.contains('touch')) return;
+  if (appScreen !== 'playing' || !document.body.classList.contains('touch')) return;
   e.preventDefault();
-  const half = window.innerWidth * 0.45;
+  const half = window.innerWidth * 0.44;
   for (const t of e.changedTouches) {
     if (state.mode !== 'car' && t.clientX < half && joyId === null) {
       joyId = t.identifier;
@@ -1423,13 +2155,14 @@ canvas.addEventListener('touchstart', (e) => {
 }, { passive: false });
 
 canvas.addEventListener('touchmove', (e) => {
-  if (!document.body.classList.contains('touch')) return;
+  if (appScreen !== 'playing' || !document.body.classList.contains('touch')) return;
   e.preventDefault();
   for (const t of e.changedTouches) {
     if (t.identifier === joyId) updateJoy(t.clientX, t.clientY);
     else if (t.identifier === lookId) {
-      state.yaw -= (t.clientX - lookLx) * 0.0052;
-      state.pitch = THREE.MathUtils.clamp(state.pitch - (t.clientY - lookLy) * 0.0052, -1.25, 1.25);
+      const sens = 0.0052 * state.touchSens;
+      state.yaw -= (t.clientX - lookLx) * sens;
+      state.pitch = THREE.MathUtils.clamp(state.pitch - (t.clientY - lookLy) * sens, -1.25, 1.25);
       lookLx = t.clientX; lookLy = t.clientY;
       userCamTimer = 2.2;
     }
@@ -1438,54 +2171,65 @@ canvas.addEventListener('touchmove', (e) => {
 
 function endTouch(e) {
   for (const t of e.changedTouches) {
-    if (t.identifier === joyId) { joyId = null; joyX = joyY = 0; knobEl.style.transform = ''; }
+    if (t.identifier === joyId) { joyId = null; joyX = 0; joyY = 0; knobEl.style.transform = 'translate(0px,0px)'; }
     if (t.identifier === lookId) lookId = null;
   }
 }
-canvas.addEventListener('touchend', endTouch, { passive: false });
-canvas.addEventListener('touchcancel', endTouch, { passive: false });
+canvas.addEventListener('touchend', endTouch);
+canvas.addEventListener('touchcancel', endTouch);
 
 function updateJoy(x, y) {
-  const maxR = 46;
+  const maxR = (joyEl.offsetWidth || 120) * 0.36;
   let dx = x - joyCx, dy = y - joyCy;
   const d = Math.hypot(dx, dy);
   if (d > maxR) { dx = dx / d * maxR; dy = dy / d * maxR; }
   joyX = dx / maxR; joyY = dy / maxR;
-  knobEl.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)';
+  knobEl.style.transform = `translate(${dx}px,${dy}px)`;
 }
 
-function bindHold(id, key, onDown) {
+function bindHold(id, key) {
   const el = $(id);
-  const dn = (e) => { e.preventDefault(); tBtns[key] = true; el.classList.add('on'); if (onDown) onDown(); };
-  const up = (e) => { e.preventDefault(); tBtns[key] = false; el.classList.remove('on'); };
-  el.addEventListener('touchstart', dn, { passive: false });
-  el.addEventListener('touchend', up, { passive: false });
-  el.addEventListener('touchcancel', up, { passive: false });
-  el.addEventListener('mousedown', dn);
-  el.addEventListener('mouseup', up);
-  el.addEventListener('mouseleave', up);
+  const on = (e) => { e.preventDefault(); tBtns[key] = true; el.classList.add('on'); };
+  const off = (e) => { e.preventDefault(); tBtns[key] = false; el.classList.remove('on'); };
+  el.addEventListener('touchstart', on, { passive: false });
+  el.addEventListener('touchend', off, { passive: false });
+  el.addEventListener('touchcancel', off, { passive: false });
+  el.addEventListener('mousedown', on);
+  window.addEventListener('mouseup', () => { if (tBtns[key]) { tBtns[key] = false; el.classList.remove('on'); } });
 }
-bindHold('bUp', 'up', () => { if (state.mode === 'foot' && !charJetpack) doJump(); });
-bindHold('bDown', 'down', () => {
-  if (state.mode === 'foot' && !charJetpack && charActionState === 'normal') {
-    charCrouch = !charCrouch;
-    updateJetpackUI();
-  }
-});
-bindHold('bBoost', 'boost');
-bindHold('bLeft', 'left');
-bindHold('bRight', 'right');
-bindHold('bGas', 'gas');
-bindHold('bBrake', 'brake');
-bindHold('bDrift', 'drift');
+bindHold('bUp', 'up'); bindHold('bDown', 'down'); bindHold('bBoost', 'boost');
+bindHold('bLeft', 'left'); bindHold('bRight', 'right'); bindHold('bGas', 'gas');
+bindHold('bBrake', 'brake'); bindHold('bDrift', 'drift');
 
+$('bUp').addEventListener('touchstart', () => { if (!charJetpack && state.mode === 'foot') doJump(); }, { passive: true });
+$('bUp').addEventListener('mousedown', () => { if (!charJetpack && state.mode === 'foot') doJump(); });
+$('bDown').addEventListener('click', () => {
+  if (!charJetpack && state.mode === 'foot' && charActionState === 'normal') { charCrouch = !charCrouch; updateJetpackUI(); }
+});
 $('bJet').addEventListener('click', toggleJetpack);
 $('bEmote').addEventListener('click', triggerEmote);
-$('bMenu').addEventListener('click', togglePanel);
+$('bMenu').addEventListener('click', () => openPause(false));
 $('bExitCar').addEventListener('click', startExitCarSequence);
 $('ctxBtn').addEventListener('click', triggerContextAction);
 
-// Top-right quick buttons
+// Main menu & Coop UI bindings
+$('btnSingle').addEventListener('click', enterGame);
+$('btnCoop').addEventListener('click', () => $('coopModal').classList.add('open'));
+$('btnMenuSettings').addEventListener('click', () => openPause(true));
+$('coopClose').addEventListener('click', () => $('coopModal').classList.remove('open'));
+$('coopHostBtn').addEventListener('click', startCoopHost);
+$('coopEnterHosted').addEventListener('click', () => { $('coopModal').classList.remove('open'); enterGame(); });
+$('coopJoinBtn').addEventListener('click', () => startCoopJoin());
+$('coopCopyLink').addEventListener('click', () => {
+  const url = getInviteUrl();
+  navigator.clipboard?.writeText(url).then(() => setCoopStatus('📋 Ссылка скопирована: ' + url)).catch(() => setCoopStatus(url));
+});
+$('coopBadge').addEventListener('click', () => {
+  const url = getInviteUrl();
+  navigator.clipboard?.writeText(url).then(() => showPlace('📋 Ссылка скопирована!')).catch(() => showPlace('Код: SUP-' + coop.roomCode));
+});
+
+// Top-right HUD quick buttons
 $('tCam').addEventListener('click', () => {
   if (state.mode === 'car') return;
   setMode(state.mode === 'free' ? 'foot' : 'free');
@@ -1493,22 +2237,29 @@ $('tCam').addEventListener('click', () => {
 });
 $('tLights').addEventListener('click', () => { state.headlights = !state.headlights; applyHeadlights(); });
 $('tPlace').addEventListener('click', () => gotoPlace(placeIdx + 1));
-$('tWeather').addEventListener('click', togglePanel);
+$('tFull').addEventListener('click', toggleFullscreenLandscape);
+$('tPause').addEventListener('click', () => openPause(false));
 
-// Panel buttons
-$('pSummonCar').addEventListener('click', () => { summonCarNearPlayer(); togglePanel(); });
-$('pJetToggle').addEventListener('click', () => { toggleJetpack(); togglePanel(); });
+// Pause menu tabs & actions
+$('pResume').addEventListener('click', resumeGame);
+$('pCoopBtn').addEventListener('click', () => { $('pauseOverlay').classList.remove('open'); $('coopModal').classList.add('open'); });
+$('pToMenu').addEventListener('click', returnToMainMenu);
+$('pFullBtn').addEventListener('click', toggleFullscreenLandscape);
+$('pSummonCar').addEventListener('click', () => { summonCarNearPlayer(); resumeGame(); });
+$('pJetToggle').addEventListener('click', () => { toggleJetpack(); resumeGame(); });
 $('pCamToggle').addEventListener('click', () => {
   if (state.mode === 'car') exitCarInstant();
   setMode(state.mode === 'free' ? 'foot' : 'free');
-  togglePanel();
+  resumeGame();
 });
 $('pLightsToggle').addEventListener('click', () => { state.headlights = !state.headlights; applyHeadlights(); });
 
-// ---------------------------------------------------------------- panel controls
-const panel = $('panel');
-function togglePanel() { panel.classList.toggle('open'); }
-$('pClose').addEventListener('click', togglePanel);
+document.querySelectorAll('.pTab').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.pTab').forEach((b) => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('.pPane').forEach((p) => p.classList.toggle('active', p.id === 'pane-' + btn.dataset.tab));
+  });
+});
 
 function setHour(h) {
   state.hour = h;
@@ -1535,7 +2286,14 @@ function applyQuality() {
     sun.shadow.camera.updateProjectionMatrix();
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
   }
-  if (modelRoot) modelRoot.traverse((o) => { if (o.isMesh) { o.castShadow = state.shadows; o.receiveShadow = state.shadows; } });
+  if (modelRoot) {
+    modelRoot.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = state.shadows && !o.userData.isClearGlass;
+        o.receiveShadow = state.shadows;
+      }
+    });
+  }
   document.querySelectorAll('#qualityBtns .pb').forEach((b) => b.classList.toggle('sel', +b.dataset.q === state.quality));
   $('shadowSw').classList.toggle('on', state.shadows);
   $('raysSw').classList.toggle('on', state.rays);
@@ -1553,12 +2311,14 @@ document.querySelectorAll('#qualityBtns .pb').forEach((b) => b.addEventListener(
 $('shadowSw').addEventListener('click', () => { state.shadows = !state.shadows; applyQuality(); });
 $('raysSw').addEventListener('click', () => { state.rays = !state.rays; $('raysSw').classList.toggle('on', state.rays); });
 $('touchSw').addEventListener('click', toggleTouchUI);
+$('mouseSensSlider').addEventListener('input', (e) => { state.mouseSens = +e.target.value; $('mouseSensVal').textContent = state.mouseSens.toFixed(1) + '×'; });
+$('touchSensSlider').addEventListener('input', (e) => { state.touchSens = +e.target.value; $('touchSensVal').textContent = state.touchSens.toFixed(1) + '×'; });
 
 const pbWrap = $('placeBtns');
 PLACES.forEach((p, i) => {
   const b = document.createElement('button');
   b.className = 'pb'; b.textContent = p.name.split('—')[0].trim();
-  b.addEventListener('click', () => { gotoPlace(i); panel.classList.remove('open'); });
+  b.addEventListener('click', () => { gotoPlace(i); resumeGame(); });
   pbWrap.appendChild(b);
 });
 
@@ -1810,33 +2570,39 @@ function updateCar(dt) {
 }
 
 function updateDoorsAndContext(dt) {
-  for (const d of doors) {
-    d.angle = THREE.MathUtils.lerp(d.angle, d.targetAngle, Math.min(1, dt * 6.5));
-    d.hinge.rotation.y = d.angle;
+  // Only animate doors that are actively moving (fast for all 62 doors!)
+  for (let i = 0; i < doors.length; i++) {
+    const d = doors[i];
+    if (Math.abs(d.angle - d.targetAngle) > 0.002) {
+      d.angle = THREE.MathUtils.lerp(d.angle, d.targetAngle, Math.min(1, dt * 6.8));
+      d.hinge.rotation.y = d.angle;
+    }
   }
 
   const ctxBtn = $('ctxBtn');
-  if (state.mode !== 'foot' || charActionState !== 'normal') {
+  if (appScreen !== 'playing' || state.mode !== 'foot' || charActionState !== 'normal') {
     nearTarget = null;
     ctxBtn.classList.remove('show');
     return;
   }
 
   const cp = charGroup.position;
-  // Check car first (radius 4.0m)
-  const carDist = cp.distanceTo(carGroup.position);
-  if (carDist < 4.0) {
+  if (cp.distanceTo(carGroup.position) < 4.0) {
     nearTarget = { kind: 'car' };
     ctxBtn.textContent = '🚗 Сесть в Vanguard GT-X' + (IS_TOUCH ? '' : ' [E]');
     ctxBtn.classList.add('show');
     return;
   }
 
-  // Check nearest interactive door (radius 3.2m)
-  let bestDoor = null, bestD = 3.2;
-  for (const d of doors) {
-    const dist = cp.distanceTo(d.root.position);
-    if (dist < bestD) { bestD = dist; bestDoor = d; }
+  // Nearest of all 62 interactive doors within 3.2m (squared distance check)
+  let bestDoor = null, bestD2 = 3.2 * 3.2;
+  for (let i = 0; i < doors.length; i++) {
+    const d = doors[i];
+    const dx = cp.x - d.root.position.x, dz = cp.z - d.root.position.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestD2 && Math.abs(cp.y - d.root.position.y) < 3.0) {
+      bestD2 = d2; bestDoor = d;
+    }
   }
   if (bestDoor) {
     nearTarget = { kind: 'door', door: bestDoor };
@@ -1863,9 +2629,22 @@ function updateFreeCamera(dt) {
   if (camera.position.y < 1.2) camera.position.y = 1.2;
 }
 
-function updateCamera(dt) {
-  if (userCamTimer > 0) userCamTimer -= dt;
+function updateCamera(dt, t) {
+  if (appScreen === 'menu') {
+    // Cinematic sweeping panorama of the entire Suponevo district
+    const ang = t * 0.045;
+    camera.fov = 56; camera.updateProjectionMatrix();
+    camera.position.set(
+      -95 + Math.cos(ang) * 75,
+      64 + Math.sin(t * 0.08) * 8,
+      150 + Math.sin(ang) * 55
+    );
+    camera.lookAt(menuCamLook);
+    applyEnvironment(); // keep golden sun rays aligned straight into the lens!
+    return;
+  }
 
+  if (userCamTimer > 0) userCamTimer -= dt;
   if (state.mode === 'free') {
     if (Math.abs(camera.fov - 68) > 0.1) { camera.fov = THREE.MathUtils.lerp(camera.fov, 68, dt * 6); camera.updateProjectionMatrix(); }
     updateFreeCamera(dt);
@@ -1873,7 +2652,6 @@ function updateCamera(dt) {
   }
 
   if (state.mode === 'car') {
-    // Dynamic chase camera behind Vanguard GT-X
     const targetYaw = carPhys.heading + Math.PI;
     if (userCamTimer <= 0 && Math.abs(carPhys.speed) > 0.5) {
       state.yaw = lerpAngle(state.yaw, targetYaw, Math.min(1, dt * 3.8));
@@ -1900,7 +2678,6 @@ function updateCamera(dt) {
     return;
   }
 
-  // Third-person follow/orbit camera around EXO-09 Vanguard
   const targetFov = charJetpack ? 74 : 68;
   if (Math.abs(camera.fov - targetFov) > 0.05) {
     camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 6));
@@ -1920,7 +2697,7 @@ function updateCamera(dt) {
   camera.lookAt(camTarget);
 }
 
-// ---------------------------------------------------------------- resize & main loop
+// ---------------------------------------------------------------- resize & main loop (honest FPS!)
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -1930,28 +2707,40 @@ function resize() {
   raysCanvas.height = Math.round(h * pr * 0.5);
 }
 window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 150));
 
-let prev = performance.now(), elapsed = 0, fpsAcc = 0, fpsN = 0, fpsTimer = 0;
+let prev = performance.now(), elapsed = 0;
+let fpsFrames = 0, fpsLastTime = performance.now();
+
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
+  const rawDt = Math.max(0.0001, (now - prev) / 1000);
+  prev = now;
+  const dt = Math.min(0.05, rawDt);
+  const pausedSim = (appScreen === 'paused' && !coop.active);
+  const simDt = pausedSim ? 0 : dt;
   elapsed += dt;
 
   if (window.__loaded) {
-    updateActiveSequence(dt);
-    updateCharacter(dt, elapsed);
-    updateCar(dt);
-    updateDoorsAndContext(dt);
-    updateCamera(dt);
+    if (appScreen === 'menu') {
+      updateCamera(dt, elapsed);
+    } else {
+      if (simDt > 0) {
+        updateActiveSequence(simDt);
+        updateCharacter(simDt, elapsed);
+        updateCar(simDt);
+        updateDoorsAndContext(simDt);
+        updateCoop(simDt);
+      }
+      updateCamera(simDt || dt, elapsed);
+    }
   }
 
-  // clouds drift
   for (const c of clouds) {
     c.position.x += c.userData.speed * dt;
     if (c.position.x > 3800) c.position.x = -3800;
   }
-  // lightning
-  if (state.weather === 'storm') {
+  if (appScreen !== 'menu' && state.weather === 'storm') {
     nextLightning -= dt;
     if (nextLightning <= 0) { lightning = 1; nextLightning = 2.5 + Math.random() * 6; }
   }
@@ -1961,7 +2750,6 @@ function frame(now) {
     applyEnvironment();
   } else if (flashEl.style.opacity !== '0') { flashEl.style.opacity = '0'; }
 
-  // keep sky dome & sun shadow centered
   skyDome.position.copy(camera.position);
   if (state.shadows) {
     sun.position.copy(camera.position).addScaledVector(sunDir, 300);
@@ -1969,15 +2757,19 @@ function frame(now) {
     sun.target.updateMatrixWorld();
   }
 
-  updateParticles(dt, elapsed);
+  if (appScreen !== 'menu') updateParticles(simDt, elapsed);
   renderer.render(scene, camera);
-  drawRays();
+  drawRays(elapsed);
 
-  fpsAcc += dt; fpsN++; fpsTimer += dt;
-  if (fpsTimer > 0.5) {
-    $('fps').textContent = Math.round(fpsN / fpsAcc) + ' FPS';
-    window.__fps = fpsN / fpsAcc;
-    fpsAcc = 0; fpsN = 0; fpsTimer = 0;
+  // Honest real-time FPS counter (never clamped!)
+  fpsFrames++;
+  const fpsElapsed = now - fpsLastTime;
+  if (fpsElapsed >= 500) {
+    const realFps = Math.round((fpsFrames * 1000) / fpsElapsed);
+    $('fps').textContent = realFps + ' FPS';
+    window.__fps = realFps;
+    fpsFrames = 0;
+    fpsLastTime = now;
   }
 }
 
@@ -1990,6 +2782,22 @@ async function boot() {
   setMode('foot');
   updateJetpackUI();
   $('touchSw').classList.toggle('on', document.body.classList.contains('touch'));
+
+  // Check ?room=XXXX invite param
+  const urlRoom = new URLSearchParams(location.search).get('room');
+  if (urlRoom) {
+    const clean = urlRoom.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/^SUP/, '');
+    if (clean) {
+      $('coopJoinInput').value = clean;
+      $('inviteText').textContent = '👥 Вас пригласили в комнату SUP-' + clean;
+      $('inviteBanner').classList.add('show');
+      $('inviteJoinBtn').addEventListener('click', () => {
+        $('coopModal').classList.add('open');
+        startCoopJoin(clean);
+      });
+    }
+  }
+
   requestAnimationFrame(frame);
   try {
     await loadAllAssets();
@@ -1998,8 +2806,9 @@ async function boot() {
     $('barfill').style.width = '100%';
     loaderEl.classList.add('done');
     setTimeout(() => { loaderEl.style.display = 'none'; }, 650);
-    showPlace('📍 ' + PLACES[0].name);
-    setTimeout(() => { $('hint').style.opacity = '0'; }, 12000);
+    // Show Main Menu over live Suponevo panorama + golden sunbeams
+    $('mainMenu').classList.remove('hidden');
+    updateCamera(0.016, 0);
   } catch (e) {
     console.error(e);
     showError((e && e.message) ? e.message : String(e));
@@ -2008,7 +2817,9 @@ async function boot() {
 
 window.__debug = {
   state, camera, scene, renderer, gotoPlace, setHour, setWeather, PLACES,
-  charGroup, carGroup, doors, carPhys,
+  charGroup, carGroup, doors, carPhys, wallMeshes, groundMeshes, glassMaterials, coop,
+  get appScreen() { return appScreen; },
+  enterGame, openPause, resumeGame, returnToMainMenu, setDoorState,
   toggleJetpack, triggerContextAction, startEnterCarSequence, startExitCarSequence,
   startDoorSequence, summonCarNearPlayer, setMode,
 };
