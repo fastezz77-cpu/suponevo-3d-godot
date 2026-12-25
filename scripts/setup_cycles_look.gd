@@ -1,6 +1,8 @@
 @tool
 extends Node3D
 
+signal cycles_ready
+
 @export var reapply_materials: bool = false:
 	set(value):
 		if value:
@@ -10,6 +12,7 @@ extends Node3D
 var _applied: bool = false
 var road_materials: Array[BaseMaterial3D] = []
 var emissive_materials: Array[BaseMaterial3D] = []
+var shop_bays: Array[Node3D] = []
 var _base_road_roughness: Dictionary = {}
 var _base_emissive_energy: Dictionary = {}
 
@@ -20,10 +23,11 @@ func apply_cycles_look() -> void:
 	var mat_cache: Dictionary = {}
 	road_materials.clear()
 	emissive_materials.clear()
+	shop_bays.clear()
 	_base_road_roughness.clear()
 	_base_emissive_energy.clear()
 
-	var stats := {
+	var stats: Dictionary = {
 		"meshes": 0,
 		"glass_mats": 0,
 		"emissive_mats": 0,
@@ -31,42 +35,49 @@ func apply_cycles_look() -> void:
 		"culled_interiors": 0,
 		"culled_small": 0,
 		"disabled_lights": 0,
+		"door_cutouts": 0,
 	}
-	_process_node(self, mat_cache, stats)
+	_process_node(self, mat_cache, stats, false)
 	_applied = true
-	print("[CyclesLook V12] Applied: %d meshes | %d triplanar road mats | %d glass | %d emissive | %d culled interiors (55m) | %d culled small props (95m)" % [
-		stats["meshes"], stats["road_mats"], stats["glass_mats"], stats["emissive_mats"],
-		stats["culled_interiors"], stats["culled_small"]
+	print("[CyclesLook V12] Applied: %d meshes | %d triplanar road mats | %d glass | %d emissive | %d shop bays (%d door cutouts) | %d culled interiors" % [
+		int(stats["meshes"]), int(stats["road_mats"]), int(stats["glass_mats"]), int(stats["emissive_mats"]),
+		shop_bays.size(), int(stats["door_cutouts"]), int(stats["culled_interiors"])
 	])
+	cycles_ready.emit()
 
 func set_rain_wetness(wetness: float) -> void:
-	# Smoothly lower road roughness & add subtle wet sheen during Rain / Storm
-	var w := clampf(wetness, 0.0, 1.0)
-	for mat in road_materials:
+	var w: float = clampf(wetness, 0.0, 1.0)
+	for mat: BaseMaterial3D in road_materials:
 		if is_instance_valid(mat):
-			var base_r: float = _base_road_roughness.get(mat.get_instance_id(), 0.85)
+			var base_r: float = float(_base_road_roughness.get(mat.get_instance_id(), 0.85))
 			mat.roughness = lerpf(base_r, 0.16, w)
 			mat.metallic = lerpf(0.0, 0.12, w)
 
 func set_night_emission_boost(night_factor: float) -> void:
-	# Brighten signs, shop interior LEDs, and street lamps smoothly at night
-	var nf := clampf(night_factor, 0.0, 1.0)
-	for mat in emissive_materials:
+	var nf: float = clampf(night_factor, 0.0, 1.0)
+	for mat: BaseMaterial3D in emissive_materials:
 		if is_instance_valid(mat):
-			var base_e: float = _base_emissive_energy.get(mat.get_instance_id(), 1.2)
+			var base_e: float = float(_base_emissive_energy.get(mat.get_instance_id(), 1.2))
 			mat.emission_energy_multiplier = base_e * lerpf(1.0, 2.35, nf)
 
-func _process_node(node: Node, mat_cache: Dictionary, stats: Dictionary) -> void:
+func _process_node(node: Node, mat_cache: Dictionary, stats: Dictionary, in_shop_bay: bool) -> void:
+	var bay_flag: bool = in_shop_bay
+	if node is Node3D and node.name.begins_with("V10_Bay_"):
+		shop_bays.append(node as Node3D)
+		bay_flag = true
+
 	if node is DirectionalLight3D:
-		node.visible = false
-		stats["disabled_lights"] += 1
-	elif node is OmniLight3D or node is SpotLight3D:
-		node.shadow_enabled = false
+		(node as DirectionalLight3D).visible = false
+		stats["disabled_lights"] = int(stats["disabled_lights"]) + 1
+	elif node is OmniLight3D:
+		(node as OmniLight3D).shadow_enabled = false
+	elif node is SpotLight3D:
+		(node as SpotLight3D).shadow_enabled = false
 	elif node is MeshInstance3D:
-		var mi := node as MeshInstance3D
-		stats["meshes"] += 1
-		var nlow := mi.name.to_lower()
-		var is_interior := (
+		var mi: MeshInstance3D = node as MeshInstance3D
+		stats["meshes"] = int(stats["meshes"]) + 1
+		var nlow: String = mi.name.to_lower()
+		var is_interior: bool = (
 			nlow.contains("shopinteriormerged")
 			or nlow.begins_with("v9_")
 			or nlow.contains("shelf_")
@@ -75,7 +86,7 @@ func _process_node(node: Node, mat_cache: Dictionary, stats: Dictionary) -> void
 			or nlow.contains("candybowl")
 			or nlow.contains("cctv")
 		)
-		var is_small_prop := (
+		var is_small_prop: bool = (
 			nlow.contains("smallpropsmerged")
 			or nlow.contains("smallgreenerymerged")
 			or nlow.contains("shtender")
@@ -87,57 +98,124 @@ func _process_node(node: Node, mat_cache: Dictionary, stats: Dictionary) -> void
 			or nlow.contains("bench")
 		)
 
-		var mesh := mi.mesh
+		var mesh: Mesh = mi.mesh
 		if mesh != null:
-			var surf_count := mesh.get_surface_count()
-			var all_clear_glass := surf_count > 0
-			var has_foliage_or_fence := false
-			for s in range(surf_count):
-				var orig_mat := mi.get_active_material(s)
+			var surf_count: int = mesh.get_surface_count()
+			var all_clear_glass: bool = surf_count > 0
+			var has_clear_glass: bool = false
+			var has_foliage_or_fence: bool = false
+			var is_static_bay_handle: bool = false
+
+			for s: int in range(surf_count):
+				var orig_mat: Material = mi.get_active_material(s)
 				if orig_mat == null:
 					all_clear_glass = false
 					continue
-				var mname := orig_mat.resource_name.to_lower()
-				if not _is_clear_shop_glass(mname):
+				var mname: String = orig_mat.resource_name.to_lower()
+				if _is_clear_shop_glass(mname):
+					has_clear_glass = true
+				else:
 					all_clear_glass = false
+				if bay_flag and mname.contains("v10_chrome"):
+					is_static_bay_handle = true
 				if _is_foliage_or_fence(mname):
 					has_foliage_or_fence = true
-				var mat_id := orig_mat.get_instance_id()
+				var mat_id: int = orig_mat.get_instance_id()
 				var fixed_mat: Material
 				if mat_cache.has(mat_id):
-					fixed_mat = mat_cache[mat_id]
+					fixed_mat = mat_cache[mat_id] as Material
 				else:
 					fixed_mat = _upgrade_material(orig_mat, mname, stats)
 					mat_cache[mat_id] = fixed_mat
 				if fixed_mat != orig_mat:
-					mesh.surface_set_material(s, fixed_mat)
+					mi.set_surface_override_material(s, fixed_mat)
 
-			# Visibility culling & shadow optimization for Intel GPU!
+			# Hide static chrome door handle on V10_Bay_* so our interactive door handle replaces it
+			if bay_flag and is_static_bay_handle:
+				mi.visible = false
+
+			# Cut out central static glass door pane inside V10_Bay_* so open doors are 100% passable
+			if bay_flag and has_clear_glass and mesh is ArrayMesh and not mi.has_meta("door_cut_done"):
+				var cut_mesh: ArrayMesh = _cut_central_door_pane(mesh as ArrayMesh)
+				if cut_mesh != null:
+					mi.mesh = cut_mesh
+					# Re-apply override materials onto new mesh
+					for s2: int in range(cut_mesh.get_surface_count()):
+						var ov: Material = mi.get_surface_override_material(s2)
+						if ov != null:
+							cut_mesh.surface_set_material(s2, ov)
+					stats["door_cutouts"] = int(stats["door_cutouts"]) + 1
+				mi.set_meta("door_cut_done", true)
+
 			if is_interior:
 				mi.visibility_range_end = 55.0
 				mi.visibility_range_end_margin = 5.0
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				stats["culled_interiors"] += 1
+				stats["culled_interiors"] = int(stats["culled_interiors"]) + 1
 			elif is_small_prop:
 				mi.visibility_range_end = 95.0
 				mi.visibility_range_end_margin = 8.0
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				stats["culled_small"] += 1
-			elif all_clear_glass:
+				stats["culled_small"] = int(stats["culled_small"]) + 1
+			elif all_clear_glass or has_clear_glass:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			elif has_foliage_or_fence:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 			else:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
-	for child in node.get_children():
-		_process_node(child, mat_cache, stats)
+	for child: Node in node.get_children():
+		_process_node(child, mat_cache, stats, bay_flag)
+
+func _cut_central_door_pane(src: ArrayMesh) -> ArrayMesh:
+	var out_mesh: ArrayMesh = ArrayMesh.new()
+	var any_cut: bool = false
+	for s: int in range(src.get_surface_count()):
+		var arrays: Array = src.surface_get_arrays(s)
+		var mat: Material = src.surface_get_material(s)
+		if arrays.size() <= Mesh.ARRAY_VERTEX:
+			continue
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
+		if verts.is_empty():
+			continue
+		var has_idx: bool = arrays.size() > Mesh.ARRAY_INDEX and arrays[Mesh.ARRAY_INDEX] != null
+		var indices: PackedInt32Array = PackedInt32Array()
+		if has_idx:
+			indices = arrays[Mesh.ARRAY_INDEX] as PackedInt32Array
+		var tri_count: int = int(indices.size() / 3) if has_idx else int(verts.size() / 3)
+		var kept_idx: PackedInt32Array = PackedInt32Array()
+		for t: int in range(tri_count):
+			var i0: int = indices[t * 3] if has_idx else (t * 3)
+			var i1: int = indices[t * 3 + 1] if has_idx else (t * 3 + 1)
+			var i2: int = indices[t * 3 + 2] if has_idx else (t * 3 + 2)
+			var v0: Vector3 = verts[i0]
+			var v1: Vector3 = verts[i1]
+			var v2: Vector3 = verts[i2]
+			var cx: float = (v0.x + v1.x + v2.x) / 3.0
+			var cy: float = (v0.y + v1.y + v2.y) / 3.0
+			if absf(cx) < 0.56 and cy < 2.26:
+				any_cut = true
+				continue
+			kept_idx.append(i0)
+			kept_idx.append(i1)
+			kept_idx.append(i2)
+		if kept_idx.is_empty():
+			continue
+		var new_arrays: Array = arrays.duplicate()
+		new_arrays[Mesh.ARRAY_INDEX] = kept_idx
+		out_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, new_arrays)
+		if mat != null:
+			out_mesh.surface_set_material(out_mesh.get_surface_count() - 1, mat)
+	if not any_cut:
+		return null
+	return out_mesh
 
 func _is_clear_shop_glass(mname: String) -> bool:
 	return (
 		mname.contains("v11_clearshopglass")
 		or mname.contains("mat_shop_clearglass")
 		or mname.contains("v9_glass_clear")
+		or mname.contains("glass_clear")
 	)
 
 func _is_foliage_or_fence(mname: String) -> bool:
@@ -167,29 +245,28 @@ func _upgrade_material(orig: Material, mname: String, stats: Dictionary) -> Mate
 		return orig
 
 	if _is_clear_shop_glass(mname):
-		var glass := StandardMaterial3D.new()
+		var glass: StandardMaterial3D = StandardMaterial3D.new()
 		glass.resource_name = orig.resource_name
 		glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		glass.albedo_color = Color(0.86, 0.94, 1.0, 0.14)
-		glass.roughness = 0.03
-		glass.metallic = 0.12
-		glass.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+		glass.albedo_color = Color(0.78, 0.92, 1.0, 0.16)
+		glass.roughness = 0.06
+		glass.metallic = 0.10
 		glass.cull_mode = BaseMaterial3D.CULL_DISABLED
-		glass.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_OPAQUE_ONLY
-		stats["glass_mats"] += 1
+		glass.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		stats["glass_mats"] = int(stats["glass_mats"]) + 1
 		return glass
 
-	var mat := orig.duplicate() as BaseMaterial3D
+	var mat: BaseMaterial3D = orig.duplicate() as BaseMaterial3D
 
 	if mname.contains("glass_frosted"):
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.albedo_color = Color(0.92, 0.96, 1.0, 0.55)
-		mat.roughness = 0.35
+		mat.albedo_color = Color(0.85, 0.93, 0.98, 0.28)
+		mat.roughness = 0.30
 		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		stats["glass_mats"] += 1
+		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		stats["glass_mats"] = int(stats["glass_mats"]) + 1
 		return mat
 
-	# World-space triplanar mapping on ALL road asphalt & sidewalk paving -> 0% UV stretching!
 	if _is_asphalt_road(mname):
 		mat.uv1_triplanar = true
 		mat.uv1_world_triplanar = true
@@ -198,7 +275,7 @@ func _upgrade_material(orig: Material, mname: String, stats: Dictionary) -> Mate
 		mat.roughness = clampf(mat.roughness, 0.78, 0.94)
 		road_materials.append(mat)
 		_base_road_roughness[mat.get_instance_id()] = mat.roughness
-		stats["road_mats"] += 1
+		stats["road_mats"] = int(stats["road_mats"]) + 1
 		return mat
 
 	if _is_sidewalk_paving(mname):
@@ -209,7 +286,7 @@ func _upgrade_material(orig: Material, mname: String, stats: Dictionary) -> Mate
 		mat.roughness = clampf(mat.roughness, 0.72, 0.92)
 		road_materials.append(mat)
 		_base_road_roughness[mat.get_instance_id()] = mat.roughness
-		stats["road_mats"] += 1
+		stats["road_mats"] = int(stats["road_mats"]) + 1
 		return mat
 
 	if mname.contains("mat_res_glass"):
@@ -217,7 +294,6 @@ func _upgrade_material(orig: Material, mname: String, stats: Dictionary) -> Mate
 		mat.metallic = 0.32
 		return mat
 
-	# Emissive shop signs, ceiling LEDs, CCTV screens, pharmacy crosses, street lamps
 	if (
 		mname.contains("signmat")
 		or mname.contains("ceilingled")
@@ -231,7 +307,7 @@ func _upgrade_material(orig: Material, mname: String, stats: Dictionary) -> Mate
 			mat.emission_energy_multiplier = 1.4
 		emissive_materials.append(mat)
 		_base_emissive_energy[mat.get_instance_id()] = mat.emission_energy_multiplier
-		stats["emissive_mats"] += 1
+		stats["emissive_mats"] = int(stats["emissive_mats"]) + 1
 		return mat
 
 	return mat

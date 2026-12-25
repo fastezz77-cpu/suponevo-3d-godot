@@ -7,6 +7,7 @@ extends Node
 @export var mobile_controls_path: NodePath = NodePath("../MobileControls")
 
 var panel_open: bool = false
+var managed_by_game_world: bool = true
 var time_hours: float = 15.5
 var weather_mode: String = "clear" # clear, cloudy, fog, rain, storm, snow
 var cloud_coverage: float = 0.42
@@ -38,6 +39,8 @@ func _ready() -> void:
 	call_deferred("_sync_mobile_btn")
 
 func _input(event: InputEvent) -> void:
+	if managed_by_game_world:
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_J:
 			toggle_panel()
@@ -46,17 +49,28 @@ func _input(event: InputEvent) -> void:
 			toggle_panel()
 			get_viewport().set_input_as_handled()
 
+func open_panel() -> void:
+	if not panel_open:
+		toggle_panel()
+
+func close_panel() -> void:
+	if panel_open:
+		toggle_panel()
+
 func toggle_panel() -> void:
 	panel_open = not panel_open
 	_panel.visible = panel_open
 	if panel_open:
 		_fit_panel()
 		_sync_mobile_btn()
-	if panel_open:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	var cam := get_node_or_null(camera_path)
+	var cam: Node = get_node_or_null(camera_path)
 	if cam != null and cam.has_method("set_ui_blocking"):
 		cam.set_ui_blocking(panel_open)
+	if not panel_open and managed_by_game_world:
+		var gw: Node = get_node_or_null("../GameWorld")
+		if gw != null and gw.has_method("on_weather_panel_closed"):
+			gw.call("on_weather_panel_closed")
 
 func _process(delta: float) -> void:
 	# Keep rain & snow particle volumes centered above camera
@@ -173,6 +187,7 @@ func _build_ui() -> void:
 	_hint_label.add_theme_constant_override("shadow_offset_y", 1)
 	_hint_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_hint_label.position = Vector2(14, -30)
+	_hint_label.visible = not managed_by_game_world
 	_canvas.add_child(_hint_label)
 
 	# Compact sleek semi-transparent dark panel (top-left)

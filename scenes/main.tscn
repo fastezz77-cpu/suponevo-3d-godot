@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="PackedScene" path="res://models/suponevo_district.glb" id="1_model"]
 [ext_resource type="Script" path="res://scripts/setup_cycles_look.gd" id="2_cycles"]
@@ -6,6 +6,7 @@
 [ext_resource type="Shader" path="res://shaders/realistic_sky_clouds.gdshader" id="4_skyshader"]
 [ext_resource type="Script" path="res://scripts/weather_ui.gd" id="5_weather"]
 [ext_resource type="Script" path="res://scripts/mobile_controls.gd" id="6_mobile"]
+[ext_resource type="Script" path="res://scripts/game_world.gd" id="7_gameworld"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
 shader = ExtResource("4_skyshader")
@@ -98,3 +99,6 @@ script = ExtResource("5_weather")
 
 [node name="MobileControls" type="CanvasLayer" parent="."]
 script = ExtResource("6_mobile")
+
+[node name="GameWorld" type="Node3D" parent="."]
+script = ExtResource("7_gameworld")
