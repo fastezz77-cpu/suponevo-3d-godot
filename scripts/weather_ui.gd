@@ -493,13 +493,20 @@ func _apply_all() -> void:
 		if sun != null:
 			sm.set_shader_parameter("sun_color", sun.light_color)
 
+	if sm != null:
+		sm.set_shader_parameter("sun_glow_strength", lerpf(0.25, 0.92, godrays_strength))
+
 	if we != null and we.environment != null:
 		var env := we.environment
-		env.tonemap_exposure = lerpf(0.76, 0.88, day_w)
-		env.ambient_light_sky_contribution = lerpf(0.50, 0.75, day_w)
-		env.volumetric_fog_enabled = (godrays_strength > 0.02 or weather_mode in ["fog", "rain", "storm", "snow"])
-		env.volumetric_fog_density = fog_density * (lerpf(0.4, 1.15, godrays_strength) if weather_mode == "clear" else 1.0)
-		env.volumetric_fog_albedo = fog_albedo.lerp(Color(0.22, 0.28, 0.42), night_w * 0.75)
+		env.tonemap_exposure = lerpf(0.78, 0.90, day_w)
+		env.ambient_light_sky_contribution = lerpf(0.52, 0.78, day_w)
+		env.glow_intensity = lerpf(0.32, 0.60, godrays_strength)
+		env.volumetric_fog_enabled = false
+		var use_dist_fog: bool = weather_mode in ["fog", "rain", "storm", "snow"]
+		env.fog_enabled = use_dist_fog
+		if use_dist_fog:
+			env.fog_density = clampf(fog_density * 0.45, 0.001, 0.012)
+			env.fog_light_color = fog_albedo.lerp(Color(0.22, 0.28, 0.42), night_w * 0.75)
 
 	if _rain_particles != null:
 		_rain_particles.emitting = (weather_mode == "rain" or weather_mode == "storm")

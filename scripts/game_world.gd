@@ -158,6 +158,11 @@ var _mat_intake: BaseMaterial3D
 var _doors: Array[Dictionary] = []
 var _doors_built: bool = false
 var _nearest_door_idx: int = -1
+var _door_scan_accum: float = 0.0
+var _last_prompt_text: String = ""
+var _last_controls_text: String = ""
+var _last_speed_kmh: int = -1
+var _last_speed_meta: String = ""
 
 # --- UI Nodes ---
 var _ui_layer: CanvasLayer
@@ -181,6 +186,7 @@ var _pause_tp_box: PanelContainer
 var _sens_sliders: Array[HSlider] = []
 var _sens_labels: Array[Label] = []
 var _qual_buttons: Array[Button] = []
+var _upscale_buttons: Array[Button] = []
 var _fps_buttons: Array[Button] = []
 
 # --- Honest FPS measurement ---
@@ -500,20 +506,24 @@ func _try_build_doors_from_district() -> void:
 	var leaf_h: float = 2.22
 
 	var frame_mat: StandardMaterial3D = StandardMaterial3D.new()
-	frame_mat.albedo_color = Color(0.17, 0.21, 0.27)
-	frame_mat.metallic = 0.72
-	frame_mat.roughness = 0.30
+	frame_mat.albedo_color = Color(0.24, 0.28, 0.34)
+	frame_mat.metallic = 0.78
+	frame_mat.roughness = 0.24
 
 	var handle_mat: StandardMaterial3D = StandardMaterial3D.new()
-	handle_mat.albedo_color = Color(0.86, 0.90, 0.95)
+	handle_mat.albedo_color = Color(0.88, 0.92, 0.96)
 	handle_mat.metallic = 0.92
-	handle_mat.roughness = 0.16
+	handle_mat.roughness = 0.14
 
 	var glass_mat: StandardMaterial3D = StandardMaterial3D.new()
 	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass_mat.albedo_color = Color(0.78, 0.93, 1.0, 0.18)
-	glass_mat.metallic = 0.10
-	glass_mat.roughness = 0.06
+	glass_mat.albedo_color = Color(0.68, 0.86, 0.96, 0.28)
+	glass_mat.roughness = 0.04
+	glass_mat.metallic = 0.14
+	glass_mat.metallic_specular = 0.95
+	glass_mat.clearcoat_enabled = true
+	glass_mat.clearcoat = 0.9
+	glass_mat.clearcoat_roughness = 0.04
 	glass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	glass_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 
@@ -610,6 +620,12 @@ func _try_build_doors_from_district() -> void:
 		h_in.material_override = handle_mat
 		h_in.position = Vector3(leaf_w - 0.14, 1.06, -0.055)
 		hinge.add_child(h_in)
+
+		for dm: MeshInstance3D in [led, pane, stile_l, stile_r, rail_b, rail_m, rail_t, h_out, h_in]:
+			dm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			dm.visibility_range_end = 70.0
+			dm.visibility_range_end_margin = 5.0
+			dm.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 
 		var pretty: String = str(SHOP_BAY_NAMES.get(bay.name, bay.name.replace("V10_Bay_", "")))
 		_doors.append({
@@ -859,24 +875,33 @@ func _update_honest_fps(delta: float) -> void:
 			_fps_label.text = "FPS: %d (%s)  |  %s" % [int(_honest_fps), lim_str, mode_str]
 
 func _update_doors(delta: float) -> void:
-	_nearest_door_idx = -1
-	var best_dist: float = 3.6
-	var ppos: Vector3 = _player_root.position if (_player_root != null and _control_mode == "player") else Vector3(99999.0, 0.0, 99999.0)
+	var do_scan: bool = false
+	_door_scan_accum += delta
+	if _door_scan_accum >= 0.10:
+		_door_scan_accum = 0.0
+		do_scan = true
+
+	var best_dist_sq: float = 12.96 # 3.6 * 3.6
+	var scan_player: bool = do_scan and _control_mode == "player" and _player_root != null
+	var ppos: Vector3 = _player_root.position if scan_player else Vector3.ZERO
+	if do_scan:
+		_nearest_door_idx = -1
+
+	var step_t: float = clampf(delta * 6.5, 0.0, 1.0)
 	for i: int in range(_doors.size()):
 		var d: Dictionary = _doors[i]
 		var ang: float = float(d["angle"])
 		var tgt: float = float(d["target"])
 		if absf(ang - tgt) > 0.002:
-			ang = lerpf(ang, tgt, clampf(delta * 6.5, 0.0, 1.0))
+			ang = lerpf(ang, tgt, step_t)
 			d["angle"] = ang
 			var hinge: Node3D = d["hinge"] as Node3D
 			if hinge != null:
 				hinge.rotation.y = ang
-			_doors[i] = d
-		if _control_mode == "player":
-			var dist: float = ppos.distance_to(d["pos"] as Vector3)
-			if dist < best_dist:
-				best_dist = dist
+		if scan_player:
+			var dist_sq: float = ppos.distance_squared_to(d["pos"] as Vector3)
+			if dist_sq < best_dist_sq:
+				best_dist_sq = dist_sq
 				_nearest_door_idx = i
 
 func _update_menu_camera(delta: float) -> void:
@@ -1245,45 +1270,59 @@ func teleport_to_preset_index(idx: int) -> void:
 # ============================================================================
 func _update_hud() -> void:
 	if _app_state != "playing":
-		_prompt_panel.visible = false
-		_speed_panel.visible = false
+		if _prompt_panel.visible:
+			_prompt_panel.visible = false
+		if _speed_panel.visible:
+			_speed_panel.visible = false
 		return
 
-	# Speedometer when driving
+	var ctrl_txt: String = ""
 	if _control_mode == "car":
-		_speed_panel.visible = true
+		if not _speed_panel.visible:
+			_speed_panel.visible = true
 		var kmh: int = int(roundf(absf(_car_speed) * 3.6))
-		_speed_val_label.text = "%d км/ч" % kmh
-		var tags: Array[String] = []
-		tags.append("ФАРЫ ВКЛ" if _car_lights_on else "ФАРЫ ВЫКЛ")
+		if kmh != _last_speed_kmh:
+			_last_speed_kmh = kmh
+			_speed_val_label.text = "%d км/ч" % kmh
+		var meta_txt: String = "Vanguard GT-X  •  " + ("ФАРЫ ВКЛ" if _car_lights_on else "ФАРЫ ВЫКЛ")
 		if _car_drifting:
-			tags.append("ДРИФТ")
+			meta_txt += "  |  ДРИФТ"
 		elif _car_speed < -0.5:
-			tags.append("ЗАДНИЙ ХОД")
-		_speed_meta_label.text = "Vanguard GT-X  •  " + "  |  ".join(tags)
-		_controls_label.text = "WASD Езда | Shift Форсаж | Space Дрифт | L Фары | E Выйти | V Камера | J/Esc Пауза"
+			meta_txt += "  |  ЗАДНИЙ ХОД"
+		if meta_txt != _last_speed_meta:
+			_last_speed_meta = meta_txt
+			_speed_meta_label.text = meta_txt
+		ctrl_txt = "WASD Езда | Shift Форсаж | Space Дрифт | L Фары | E Выйти | V Камера | J/Esc Пауза"
 	elif _control_mode == "freecam":
-		_speed_panel.visible = false
-		_controls_label.text = "Свободная камера: WASD + E/Q + Shift | V Вернуться к персонажу | 1-5 Места | J/Esc Пауза"
+		if _speed_panel.visible:
+			_speed_panel.visible = false
+		ctrl_txt = "Свободная камера: WASD + E/Q + Shift | V Вернуться к персонажу | 1-5 Места | J/Esc Пауза"
 	else:
-		_speed_panel.visible = false
+		if _speed_panel.visible:
+			_speed_panel.visible = false
 		if _jetpack_on:
-			_controls_label.text = "ДЖЕТПАК: WASD Полёт | Space/E Вверх | Ctrl/Q Вниз | Shift Форсаж | F Посадка | J/Esc Пауза"
+			ctrl_txt = "ДЖЕТПАК: WASD Полёт | Space/E Вверх | Ctrl/Q Вниз | Shift Форсаж | F Посадка | J/Esc Пауза"
 		else:
-			_controls_label.text = "WASD Ходьба | Shift Бег | Space Прыжок | C Присед | F Джетпак | G Эмоции | R Авто | V Камера | J/Esc Пауза"
+			ctrl_txt = "WASD Ходьба | Shift Бег | Space Прыжок | C Присед | F Джетпак | G Эмоции | R Авто | V Камера | J/Esc Пауза"
+
+	if ctrl_txt != _last_controls_text:
+		_last_controls_text = ctrl_txt
+		_controls_label.text = ctrl_txt
 
 	# Contextual [E] interaction prompt
 	var prompt_txt: String = ""
 	if _control_mode == "player" and _action_state == "normal":
-		if _car_root != null and _player_root != null and _player_root.position.distance_to(_car_root.position) < 4.4:
+		if _car_root != null and _player_root != null and _player_root.position.distance_squared_to(_car_root.position) < 19.36:
 			prompt_txt = "[E] Сесть в гиперкар Vanguard GT-X"
 		elif _nearest_door_idx >= 0 and _nearest_door_idx < _doors.size():
 			var d: Dictionary = _doors[_nearest_door_idx]
 			var verb: String = "Закрыть дверь" if bool(d["is_open"]) else "Открыть дверь"
 			prompt_txt = "[E] %s — %s" % [verb, str(d["name"])]
-	_prompt_panel.visible = not prompt_txt.is_empty()
-	if not prompt_txt.is_empty():
-		_prompt_label.text = prompt_txt
+	if prompt_txt != _last_prompt_text:
+		_last_prompt_text = prompt_txt
+		_prompt_panel.visible = not prompt_txt.is_empty()
+		if not prompt_txt.is_empty():
+			_prompt_label.text = prompt_txt
 
 func _make_glass_box(bg: Color, border: Color, radius: int = 14) -> StyleBoxFlat:
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
@@ -1567,10 +1606,10 @@ func _build_ui() -> void:
 func _build_settings_panel(on_back: Callable) -> PanelContainer:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.offset_left = -215
-	panel.offset_right = 215
-	panel.offset_top = -185
-	panel.offset_bottom = 185
+	panel.offset_left = -230
+	panel.offset_right = 230
+	panel.offset_top = -245
+	panel.offset_bottom = 245
 	panel.add_theme_stylebox_override("panel", _make_glass_box(Color(0.06, 0.09, 0.16, 0.92), Color(0.35, 0.80, 1.0, 0.45), 18))
 
 	var vb: VBoxContainer = VBoxContainer.new()
@@ -1603,6 +1642,35 @@ func _build_settings_panel(on_back: Callable) -> PanelContainer:
 		)
 		qhb.add_child(qb)
 		_qual_buttons.append(qb)
+
+	var ulbl: Label = Label.new()
+	ulbl.text = "Апскейлинг (AMD FSR 2.2):"
+	ulbl.add_theme_font_size_override("font_size", 13)
+	vb.add_child(ulbl)
+
+	var ugrid: GridContainer = GridContainer.new()
+	ugrid.columns = 2
+	ugrid.add_theme_constant_override("h_separation", 6)
+	ugrid.add_theme_constant_override("v_separation", 6)
+	vb.add_child(ugrid)
+	var unames: Array[String] = [
+		"FSR2 Качество (75%)",
+		"FSR2 Баланс (67%)",
+		"FSR2 Макс FPS (58%)",
+		"Нативное (100%)",
+	]
+	for ui: int in range(unames.size()):
+		var ub: Button = _make_btn(unames[ui], false)
+		ub.custom_minimum_size = Vector2(195, 32)
+		ub.set_meta("upscale_idx", ui)
+		var u_copy: int = ui
+		ub.pressed.connect(func() -> void:
+			if _cam != null and _cam.has_method("set_upscale_preset"):
+				_cam.call("set_upscale_preset", u_copy)
+			_sync_settings_ui()
+		)
+		ugrid.add_child(ub)
+		_upscale_buttons.append(ub)
 
 	var flbl: Label = Label.new()
 	flbl.text = "Лимит FPS:"
@@ -1665,6 +1733,11 @@ func _sync_settings_ui() -> void:
 		l.text = "Чувствительность мыши: %d%%" % pct
 	for s: HSlider in _sens_sliders:
 		s.set_value_no_signal(_mouse_sens)
+	if _cam != null and _cam.has_method("get_upscale_preset"):
+		var cur_u: int = int(_cam.call("get_upscale_preset"))
+		for ub: Button in _upscale_buttons:
+			var is_sel: bool = int(ub.get_meta("upscale_idx", -1)) == cur_u
+			ub.modulate = Color(0.55, 0.95, 1.0, 1.0) if is_sel else Color(1.0, 1.0, 1.0, 0.85)
 
 # ============================================================================
 # Tree Helpers
