@@ -1644,7 +1644,7 @@ func _build_settings_panel(on_back: Callable) -> PanelContainer:
 		_qual_buttons.append(qb)
 
 	var ulbl: Label = Label.new()
-	ulbl.text = "Апскейлинг (AMD FSR 2.2):"
+	ulbl.text = "Масштаб 3D рендера:"
 	ulbl.add_theme_font_size_override("font_size", 13)
 	vb.add_child(ulbl)
 
@@ -1654,9 +1654,9 @@ func _build_settings_panel(on_back: Callable) -> PanelContainer:
 	ugrid.add_theme_constant_override("v_separation", 6)
 	vb.add_child(ugrid)
 	var unames: Array[String] = [
-		"FSR2 Качество (75%)",
-		"FSR2 Баланс (67%)",
-		"FSR2 Макс FPS (58%)",
+		"Масштаб 78% (Качество)",
+		"Масштаб 70% (Баланс)",
+		"Масштаб 60% (Макс FPS)",
 		"Нативное (100%)",
 	]
 	for ui: int in range(unames.size()):

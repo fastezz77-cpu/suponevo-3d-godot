@@ -23,7 +23,8 @@ shader_parameter/sky_brightness = 0.88
 
 [sub_resource type="Sky" id="Sky_cycles"]
 sky_material = SubResource("ShaderMaterial_sky")
-radiance_size = 3
+process_mode = 2
+radiance_size = 1
 
 [sub_resource type="Environment" id="Environment_cycles"]
 background_mode = 2
@@ -72,7 +73,7 @@ shadow_blur = 1.2
 directional_shadow_mode = 1
 directional_shadow_split_1 = 0.16
 directional_shadow_blend_splits = false
-directional_shadow_max_distance = 115.0
+directional_shadow_max_distance = 100.0
 
 [node name="FreeCamera" type="Camera3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.43, 2.4, 0.18)

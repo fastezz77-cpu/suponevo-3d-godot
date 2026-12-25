@@ -15,21 +15,22 @@ var emissive_materials: Array[BaseMaterial3D] = []
 var shop_bays: Array[Node3D] = []
 var _base_road_roughness: Dictionary = {}
 var _base_emissive_energy: Dictionary = {}
-var occluder_box_count: int = 0
 
 func _ready() -> void:
 	call_deferred("apply_cycles_look")
 
 func apply_cycles_look() -> void:
+	var old_occ: Node = get_node_or_null("DistrictBuildingsOccluder")
+	if old_occ != null:
+		old_occ.queue_free()
+
 	var mat_cache: Dictionary = {}
 	road_materials.clear()
 	emissive_materials.clear()
 	shop_bays.clear()
 	_base_road_roughness.clear()
 	_base_emissive_energy.clear()
-	occluder_box_count = 0
 
-	var occluder_boxes: Array[AABB] = []
 	var stats: Dictionary = {
 		"meshes": 0,
 		"glass_mats": 0,
@@ -37,17 +38,17 @@ func apply_cycles_look() -> void:
 		"road_mats": 0,
 		"culled_interiors": 0,
 		"culled_grass": 0,
+		"culled_urban": 0,
 		"culled_small": 0,
 		"disabled_lights": 0,
 		"door_cutouts": 0,
 	}
-	_process_node(self, mat_cache, stats, false, occluder_boxes)
-	_build_building_occluders(occluder_boxes)
+	_process_node(self, mat_cache, stats, false)
 	_applied = true
-	print("[CyclesLook V12] Applied: %d meshes | %d triplanar road mats | %d glass | %d emissive | %d shop bays (%d door cutouts) | %d interiors | %d grass | %d small props | %d building occluders" % [
+	print("[CyclesLook V12] Applied: %d meshes | %d triplanar road mats | %d glass | %d emissive | %d shop bays (%d door cutouts) | %d interiors (28m) | %d grass (35m) | %d urban (85m) | %d small props (60m) | 0 occluders" % [
 		int(stats["meshes"]), int(stats["road_mats"]), int(stats["glass_mats"]), int(stats["emissive_mats"]),
 		shop_bays.size(), int(stats["door_cutouts"]), int(stats["culled_interiors"]),
-		int(stats["culled_grass"]), int(stats["culled_small"]), occluder_box_count
+		int(stats["culled_grass"]), int(stats["culled_urban"]), int(stats["culled_small"])
 	])
 	cycles_ready.emit()
 
@@ -66,7 +67,7 @@ func set_night_emission_boost(night_factor: float) -> void:
 			var base_e: float = float(_base_emissive_energy.get(mat.get_instance_id(), 1.2))
 			mat.emission_energy_multiplier = base_e * lerpf(1.0, 2.35, nf)
 
-func _process_node(node: Node, mat_cache: Dictionary, stats: Dictionary, in_shop_bay: bool, occluder_boxes: Array[AABB]) -> void:
+func _process_node(node: Node, mat_cache: Dictionary, stats: Dictionary, in_shop_bay: bool) -> void:
 	var bay_flag: bool = in_shop_bay
 	if node is Node3D and node.name.begins_with("V10_Bay_"):
 		shop_bays.append(node as Node3D)
@@ -82,10 +83,10 @@ func _process_node(node: Node, mat_cache: Dictionary, stats: Dictionary, in_shop
 	elif node is MeshInstance3D:
 		var mi: MeshInstance3D = node as MeshInstance3D
 		stats["meshes"] = int(stats["meshes"]) + 1
-		mi.ignore_occlusion_culling = false
 		mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 
 		var nlow: String = mi.name.to_lower()
+		var is_building: bool = nlow.begins_with("bld_")
 		var is_interior: bool = (
 			nlow.contains("shopinteriormerged")
 			or nlow.begins_with("v9_")
@@ -102,6 +103,7 @@ func _process_node(node: Node, mat_cache: Dictionary, stats: Dictionary, in_shop
 			or nlow.contains("flower")
 			or nlow.contains("shrub")
 		)
+		var is_urban_prop: bool = nlow.contains("urbanshadowmerged")
 		var is_small_prop: bool = (
 			nlow.contains("smallpropsmerged")
 			or nlow.contains("shtender")
@@ -112,6 +114,7 @@ func _process_node(node: Node, mat_cache: Dictionary, stats: Dictionary, in_shop
 			or nlow.contains("bin")
 			or nlow.contains("bench")
 			or nlow.contains("sign")
+			or nlow.contains("plaque")
 			or nlow.contains("bollard")
 			or nlow.contains("curb")
 			or nlow.contains("poster")
@@ -125,7 +128,6 @@ func _process_node(node: Node, mat_cache: Dictionary, stats: Dictionary, in_shop
 			var has_clear_glass: bool = false
 			var has_foliage_or_fence: bool = false
 			var is_static_bay_handle: bool = false
-			var has_transparent_mat: bool = false
 
 			for s: int in range(surf_count):
 				var orig_mat: Material = mi.get_active_material(s)
@@ -135,11 +137,8 @@ func _process_node(node: Node, mat_cache: Dictionary, stats: Dictionary, in_shop
 				var mname: String = orig_mat.resource_name.to_lower()
 				if _is_clear_shop_glass(mname):
 					has_clear_glass = true
-					has_transparent_mat = true
 				else:
 					all_clear_glass = false
-				if mname.contains("glass_frosted"):
-					has_transparent_mat = true
 				if bay_flag and mname.contains("v10_chrome"):
 					is_static_bay_handle = true
 				if _is_foliage_or_fence(mname):
@@ -171,105 +170,38 @@ func _process_node(node: Node, mat_cache: Dictionary, stats: Dictionary, in_shop
 					stats["door_cutouts"] = int(stats["door_cutouts"]) + 1
 				mi.set_meta("door_cut_done", true)
 
-			if is_interior:
-				mi.visibility_range_end = 40.0
-				mi.visibility_range_end_margin = 4.0
+			if is_building:
+				mi.visibility_range_end = 0.0
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			elif is_interior:
+				mi.visibility_range_end = 28.0
+				mi.visibility_range_end_margin = 3.0
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				stats["culled_interiors"] = int(stats["culled_interiors"]) + 1
 			elif is_grass:
-				mi.visibility_range_end = 45.0
-				mi.visibility_range_end_margin = 5.0
+				mi.visibility_range_end = 35.0
+				mi.visibility_range_end_margin = 4.0
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				stats["culled_grass"] = int(stats["culled_grass"]) + 1
-			elif is_small_prop:
-				mi.visibility_range_end = 75.0
+			elif is_urban_prop:
+				mi.visibility_range_end = 85.0
 				mi.visibility_range_end_margin = 6.0
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				stats["culled_urban"] = int(stats["culled_urban"]) + 1
+			elif is_small_prop:
+				mi.visibility_range_end = 60.0
+				mi.visibility_range_end_margin = 5.0
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				stats["culled_small"] = int(stats["culled_small"]) + 1
 			elif all_clear_glass or has_clear_glass:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			elif has_foliage_or_fence:
-				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			else:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
-			# Collect large opaque building volumes for Occlusion Culling
-			if (
-				not is_interior
-				and not is_grass
-				and not is_small_prop
-				and not has_transparent_mat
-				and not has_foliage_or_fence
-				and not bay_flag
-				and not nlow.contains("road")
-				and not nlow.contains("asphalt")
-				and not nlow.contains("ground")
-				and not nlow.contains("terrain")
-				and not nlow.contains("sidewalk")
-				and not nlow.contains("tree")
-				and not nlow.contains("car")
-			):
-				var local_aabb: AABB = mi.mesh.get_aabb()
-				var world_aabb: AABB = mi.global_transform * local_aabb
-				var sz: Vector3 = world_aabb.size
-				var footprint: float = sz.x * sz.z
-				if sz.y > 10.0 and footprint > 60.0 and footprint < 3500.0 and sz.x > 2.5 and sz.z > 2.5:
-					var inset: float = 0.4
-					var bmin: Vector3 = world_aabb.position + Vector3(inset, 0.2, inset)
-					var bsize: Vector3 = sz - Vector3(inset * 2.0, inset + 0.2, inset * 2.0)
-					if bsize.x > 1.2 and bsize.y > 6.0 and bsize.z > 1.2:
-						occluder_boxes.append(AABB(bmin, bsize))
-
 	for child: Node in node.get_children():
-		_process_node(child, mat_cache, stats, bay_flag, occluder_boxes)
-
-func _build_building_occluders(boxes: Array[AABB]) -> void:
-	var old_occ: Node = get_node_or_null("DistrictBuildingsOccluder")
-	if old_occ != null:
-		old_occ.queue_free()
-	if boxes.is_empty():
-		return
-
-	# Convert world AABBs into local space of self and pack into one ArrayOccluder3D
-	var inv_xf: Transform3D = global_transform.affine_inverse()
-	var verts: PackedVector3Array = PackedVector3Array()
-	var indices: PackedInt32Array = PackedInt32Array()
-
-	const BOX_TRIS: Array[int] = [
-		0, 2, 1, 0, 3, 2, # bottom (-y)
-		4, 5, 6, 4, 6, 7, # top (+y)
-		0, 1, 5, 0, 5, 4, # front (-z)
-		2, 3, 7, 2, 7, 6, # back (+z)
-		0, 4, 7, 0, 7, 3, # left (-x)
-		1, 2, 6, 1, 6, 5, # right (+x)
-	]
-
-	for aabb: AABB in boxes:
-		var base_idx: int = verts.size()
-		var p0: Vector3 = aabb.position
-		var p1: Vector3 = aabb.position + aabb.size
-		var corners: Array[Vector3] = [
-			inv_xf * Vector3(p0.x, p0.y, p0.z),
-			inv_xf * Vector3(p1.x, p0.y, p0.z),
-			inv_xf * Vector3(p1.x, p0.y, p1.z),
-			inv_xf * Vector3(p0.x, p0.y, p1.z),
-			inv_xf * Vector3(p0.x, p1.y, p0.z),
-			inv_xf * Vector3(p1.x, p1.y, p0.z),
-			inv_xf * Vector3(p1.x, p1.y, p1.z),
-			inv_xf * Vector3(p0.x, p1.y, p1.z),
-		]
-		for c: Vector3 in corners:
-			verts.append(c)
-		for ti: int in BOX_TRIS:
-			indices.append(base_idx + ti)
-
-	var arr_occ: ArrayOccluder3D = ArrayOccluder3D.new()
-	arr_occ.set_arrays(verts, indices)
-	var occ_node: OccluderInstance3D = OccluderInstance3D.new()
-	occ_node.name = "DistrictBuildingsOccluder"
-	occ_node.occluder = arr_occ
-	add_child(occ_node)
-	occluder_box_count = boxes.size()
+		_process_node(child, mat_cache, stats, bay_flag)
 
 func _cut_central_door_pane(src: ArrayMesh) -> ArrayMesh:
 	var out_mesh: ArrayMesh = ArrayMesh.new()

@@ -33,9 +33,9 @@ const PRESETS: Dictionary = {
 }
 
 const UPSCALE_NAMES: Array[String] = [
-	"FSR2 Качество (75%)",
-	"FSR2 Баланс (67%)",
-	"FSR2 Макс FPS (58%)",
+	"Масштаб 78% (Качество)",
+	"Масштаб 70% (Баланс)",
+	"Масштаб 60% (Макс FPS)",
 	"Нативное (100%)",
 ]
 
@@ -143,16 +143,16 @@ func _apply_upscale_preset() -> void:
 	vp.use_taa = false
 	match _upscale_preset:
 		0:
-			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
-			vp.scaling_3d_scale = 0.75
+			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+			vp.scaling_3d_scale = 0.78
 			vp.fsr_sharpness = 0.2
 		1:
-			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
-			vp.scaling_3d_scale = 0.67
+			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+			vp.scaling_3d_scale = 0.70
 			vp.fsr_sharpness = 0.2
 		2:
-			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
-			vp.scaling_3d_scale = 0.58
+			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+			vp.scaling_3d_scale = 0.60
 			vp.fsr_sharpness = 0.2
 		3:
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
@@ -186,7 +186,7 @@ func _apply_quality_preset() -> void:
 			env.ssao_enabled = false
 			env.glow_enabled = true
 			if sun != null:
-				sun.directional_shadow_max_distance = 115.0
+				sun.directional_shadow_max_distance = 100.0
 		2:
 			env.ssao_enabled = false
 			env.glow_enabled = false
